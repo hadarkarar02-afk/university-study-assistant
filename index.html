@@ -80,13 +80,13 @@
             margin: 0 auto;
         }
 
-        /* Modal styling */
+        /* Modal styling - مخفي افتراضياً ليفتح التطبيق مباشرة */
         #pinModal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(10, 13, 20, 0.85);
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
-            display: flex; justify-content: center; align-items: center; z-index: 2000;
+            display: none; justify-content: center; align-items: center; z-index: 2000;
         }
         
         .modal-content {
@@ -478,12 +478,12 @@
 </head>
 <body>
 
-    <!-- 1. شاشة القفل بالرمز السري -->
+    <!-- 1. شاشة القفل بالرمز السري (تظهر فقط إذا قام الطالب بتفعيل القفل) -->
     <div id="pinModal">
         <div class="modal-content">
-            <h2 style="color: var(--text-primary); margin-bottom: 15px; border: none; justify-content: center;">🔒 الرمز السرّي الخاص بك</h2>
-            <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 0.9rem;">ادخل رمز من 4 أرقام (الافتراضي: 1234)</p>
-            <input type="password" id="pinInput" maxlength="4" placeholder="••••" style="text-align: center; font-size: 28px; letter-spacing: 12px; margin-bottom: 20px;">
+            <h2 style="color: var(--text-primary); margin-bottom: 15px; border: none; justify-content: center;">🔒 التطبيق مقفل</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 0.9rem;">أدخل رمز الـ PIN المكون من 4 أرقام للمتابعة</p>
+            <input type="password" id="pinInput" maxlength="4" placeholder="••••" onkeypress="if(event.key === 'Enter') unlockApp()" style="text-align: center; font-size: 28px; letter-spacing: 12px; margin-bottom: 20px;">
             <button class="btn" style="width: 100%;" onclick="unlockApp()">فتح التطبيق</button>
         </div>
     </div>
@@ -614,10 +614,23 @@
             <input type="email" id="emailInput" placeholder="بريدك الجامعي...">
             <button class="btn" onclick="saveEmail()">حفظ الحساب</button>
             <hr style="border: 0; border-top: 1px solid var(--border); margin: 8px 0;">
-            <p style="font-size: 0.9rem; color: var(--text-secondary); font-weight: 700;">تغيير رمز الـ PIN:</p>
-            <input type="password" id="oldPin" maxlength="4" placeholder="الرمز القديم...">
-            <input type="password" id="newPin" maxlength="4" placeholder="الرمز الجديد...">
-            <button class="btn btn-outline" onclick="changePin()">تحديث الرمز</button>
+            
+            <p style="font-size: 0.95rem; color: var(--text-primary); font-weight: 700;">🔒 قفل التطبيق الاختياري (PIN):</p>
+            <p id="pinStatusText" style="font-size: 0.85rem; color: var(--text-secondary);">الحالة: غير مفعّل (التطبيق يفتح مباشرة)</p>
+
+            <!-- واجهة تفعيل القفل لأول مرة -->
+            <div id="setupPinSection" style="display: flex; flex-direction: column; gap: 10px;">
+                <input type="password" id="createPinInput" maxlength="4" placeholder="أدخل رمز جديد من 4 أرقام...">
+                <button class="btn btn-outline" onclick="enablePin()">تفعيل القفل بالرمز</button>
+            </div>
+
+            <!-- واجهة إدارة القفل في حال كان مفعلاً -->
+            <div id="managePinSection" style="display: none; flex-direction: column; gap: 10px;">
+                <input type="password" id="oldPin" maxlength="4" placeholder="الرمز الحالي...">
+                <input type="password" id="newPin" maxlength="4" placeholder="الرمز الجديد (4 أرقام)...">
+                <button class="btn btn-outline" onclick="changePin()">تحديث الرمز</button>
+                <button class="btn-danger" style="padding: 12px;" onclick="disablePin()">إلغاء القفل (فتح مباشر)</button>
+            </div>
         </div>
         <div class="card">
             <h2>🔍 المحركات والمصادر الأكاديمية العالمية والعربية</h2>
@@ -636,22 +649,82 @@
     </div>
 
     <script>
-        // --- 1. النظام الأمني ---
-        let savedPin = localStorage.getItem('app_pin') || '1234';
+        // --- 1. النظام الأمني الاختياري ---
+        let savedPin = localStorage.getItem('app_pin');
+
+        function checkPinLock() {
+            if (savedPin) {
+                document.getElementById('pinModal').style.display = 'flex';
+            } else {
+                document.getElementById('pinModal').style.display = 'none';
+            }
+            updatePinSettingsUI();
+        }
+
+        function updatePinSettingsUI() {
+            const statusText = document.getElementById('pinStatusText');
+            const setupSec = document.getElementById('setupPinSection');
+            const manageSec = document.getElementById('managePinSection');
+
+            if (savedPin) {
+                statusText.innerText = 'الحالة: مفعّل (يطلب الرمز عند فتح التطبيق) 🔒';
+                statusText.style.color = '#10B981';
+                setupSec.style.display = 'none';
+                manageSec.style.display = 'flex';
+            } else {
+                statusText.innerText = 'الحالة: غير مفعّل (التطبيق يفتح مباشرة) 🔓';
+                statusText.style.color = 'var(--text-secondary)';
+                setupSec.style.display = 'flex';
+                manageSec.style.display = 'none';
+            }
+        }
+
         function unlockApp() {
             const input = document.getElementById('pinInput').value;
-            if (input === savedPin) { document.getElementById('pinModal').style.display = 'none'; }
-            else { alert('الرمز السرّي غير صحيح!'); }
+            if (input === savedPin) { 
+                document.getElementById('pinModal').style.display = 'none'; 
+                document.getElementById('pinInput').value = '';
+            } else { 
+                alert('الرمز السرّي غير صحيح!'); 
+            }
         }
+
+        function enablePin() {
+            const newP = document.getElementById('createPinInput').value.trim();
+            if (!newP || newP.length !== 4 || isNaN(newP)) { 
+                alert('يرجى إدخال رمز مكون من 4 أرقام صحيحة!'); 
+                return; 
+            }
+            localStorage.setItem('app_pin', newP);
+            savedPin = newP;
+            document.getElementById('createPinInput').value = '';
+            updatePinSettingsUI();
+            alert('تم تفعيل القفل بنجاح! سيُطلب منك الرمز في المرة القادمة التي تفتح فيها التطبيق.');
+        }
+
         function changePin() {
             const oldP = document.getElementById('oldPin').value;
             const newP = document.getElementById('newPin').value;
-            if (oldP !== savedPin) { alert('الرمز السري القديم غير صحيح!'); return; }
-            if (!newP || newP.length !== 4) { alert('أدخل رمز جديد من 4 أرقام!'); return; }
-            localStorage.setItem('app_pin', newP); savedPin = newP;
-            document.getElementById('oldPin').value = ''; document.getElementById('newPin').value = '';
-            alert('تم تغيير الرمز بنجاح!');
+            if (oldP !== savedPin) { alert('الرمز السري الحالي غير صحيح!'); return; }
+            if (!newP || newP.length !== 4 || isNaN(newP)) { alert('أدخل رمز جديد من 4 أرقام!'); return; }
+            localStorage.setItem('app_pin', newP); 
+            savedPin = newP;
+            document.getElementById('oldPin').value = ''; 
+            document.getElementById('newPin').value = '';
+            alert('تم تحديث الرمز بنجاح!');
         }
+
+        function disablePin() {
+            if (confirm('هل أنت متأكد من إلغاء القفل؟ سيفتح التطبيق مباشرة دون طلب رمز.')) {
+                localStorage.removeItem('app_pin');
+                savedPin = null;
+                document.getElementById('oldPin').value = '';
+                document.getElementById('newPin').value = '';
+                updatePinSettingsUI();
+                alert('تم إلغاء القفل بنجاح!');
+            }
+        }
+
         function saveEmail() {
             const email = document.getElementById('emailInput').value;
             if (email) { localStorage.setItem('user_email', email); document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email; alert('تم الحفظ!'); }
@@ -715,7 +788,7 @@
                     mediaRecorder = new MediaRecorder(stream);
                     mediaRecorder.start();
                     audioChunks = [];
-                    await requestWakeLock(); // منع خمول الشاشة
+                    await requestWakeLock();
                     btn.innerText = '⏹️ إيقاف التسجيل (يعمل بالشاشة المغلقة)';
                     mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
                 } catch(e) {
@@ -723,7 +796,7 @@
                 }
             } else {
                 mediaRecorder.stop();
-                releaseWakeLock(); // تحرير القفل
+                releaseWakeLock();
                 btn.innerText = '🎤 تسجيل مجدداً';
                 mediaRecorder.onstop = () => {
                     const blob = new Blob(audioChunks, { type: 'audio/mp3' });
@@ -913,6 +986,7 @@
         }
 
         window.onload = () => {
+            checkPinLock();
             renderSubjects();
             renderTasks();
             renderGpa();
