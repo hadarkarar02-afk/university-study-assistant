@@ -199,7 +199,7 @@
         .app-section { display: none; }
         .app-section.active { 
             display: grid; 
-            grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); 
+            grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); 
             gap: 24px; 
             animation: sectionFade 0.4s ease-out;
         }
@@ -480,6 +480,17 @@
 
         .task-done { text-decoration: line-through; color: var(--text-secondary); opacity: 0.6; }
 
+        html.light .nav-tabs { background: rgba(255, 255, 255, 0.6); }
+        html.light .tab-btn:hover { background: rgba(0, 0, 0, 0.05); }
+
+        @media (max-width: 600px) {
+            body { padding: 12px; }
+            header { padding: 16px; gap: 10px; flex-wrap: wrap; }
+            .card { padding: 20px; }
+            .tab-btn { padding: 10px 14px; }
+            .chat-msg { max-width: 92%; }
+        }
+
         ::-webkit-scrollbar { width: 8px; }
         ::-webkit-scrollbar-track { background: var(--bg-primary); }
         ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
@@ -493,7 +504,7 @@
         <div class="modal-content">
             <h2 style="color: var(--text-primary); margin-bottom: 15px; border: none; justify-content: center;">🔒 التطبيق مقفل</h2>
             <p style="color: var(--text-secondary); margin-bottom: 20px; font-size: 0.9rem;">أدخل رمز الـ PIN المكون من 4 أرقام للمتابعة</p>
-            <input type="password" id="pinInput" maxlength="4" placeholder="••••" onkeypress="if(event.key === 'Enter') unlockApp()" style="text-align: center; font-size: 28px; letter-spacing: 12px; margin-bottom: 20px;">
+            <input type="password" id="pinInput" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="••••" onkeypress="if(event.key === 'Enter') unlockApp()" style="text-align: center; font-size: 28px; letter-spacing: 12px; margin-bottom: 20px;">
             <button class="btn" style="width: 100%;" onclick="unlockApp()">فتح التطبيق</button>
         </div>
     </div>
@@ -651,13 +662,13 @@
             <p id="pinStatusText" style="font-size: 0.85rem; color: var(--text-secondary);">الحالة: غير مفعّل (التطبيق يفتح مباشرة)</p>
 
             <div id="setupPinSection" style="display: flex; flex-direction: column; gap: 10px;">
-                <input type="password" id="createPinInput" maxlength="4" placeholder="أدخل رمز جديد من 4 أرقام...">
+                <input type="password" id="createPinInput" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="أدخل رمز جديد من 4 أرقام...">
                 <button class="btn btn-outline" onclick="enablePin()">تفعيل القفل بالرمز</button>
             </div>
 
             <div id="managePinSection" style="display: none; flex-direction: column; gap: 10px;">
-                <input type="password" id="oldPin" maxlength="4" placeholder="الرمز الحالي...">
-                <input type="password" id="newPin" maxlength="4" placeholder="الرمز الجديد (4 أرقام)...">
+                <input type="password" id="oldPin" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="الرمز الحالي...">
+                <input type="password" id="newPin" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="الرمز الجديد (4 أرقام)...">
                 <button class="btn btn-outline" onclick="changePin()">تحديث الرمز</button>
                 <button class="btn-danger" style="padding: 12px;" onclick="disablePin()">إلغاء القفل (فتح مباشر)</button>
             </div>
@@ -695,10 +706,31 @@
 
         // توليد معرف فريد آمن
         function generateUniqueId() {
-            if (crypto && typeof crypto.randomUUID === 'function') {
-                return crypto.randomUUID();
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
             }
             return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        }
+
+        // وصول آمن لـ localStorage (قد يرمي خطأ في الوضع الخاص أو عند امتلاء المساحة أو تعطيله)
+        function safeGetItem(key) {
+            try { return window.localStorage.getItem(key); } catch (e) { return null; }
+        }
+        function safeSetItem(key, value) {
+            try { window.localStorage.setItem(key, value); return true; }
+            catch (e) {
+                if (key !== 'theme') alert('تعذر الحفظ في ذاكرة المتصفح (قد تكون المساحة ممتلئة أو التخزين معطّل).');
+                return false;
+            }
+        }
+        function safeRemoveItem(key) {
+            try { window.localStorage.removeItem(key); } catch (e) {}
+        }
+        function loadJsonArray(key) {
+            try {
+                const v = JSON.parse(window.localStorage.getItem(key));
+                return Array.isArray(v) ? v : [];
+            } catch (e) { return []; }
         }
 
         // =========================================================================
@@ -739,9 +771,11 @@
                 };
                 request.onsuccess = (event) => {
                     idbInstance = event.target.result;
+                    idbInstance.onversionchange = () => { idbInstance.close(); idbInstance = null; };
                     resolve(idbInstance);
                 };
                 request.onerror = (event) => reject(event.target.error);
+                request.onblocked = () => reject(new Error('قاعدة البيانات محجوبة، أغلق التبويبات الأخرى للتطبيق.'));
             });
         }
 
@@ -760,8 +794,9 @@
             return new Promise((resolve, reject) => {
                 const tx = database.transaction(STORE_SUBJECTS, 'readwrite');
                 const req = tx.objectStore(STORE_SUBJECTS).put(subjectObj);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
+                tx.onabort = () => reject(tx.error || new Error('فشلت عملية الحفظ (قد تكون المساحة ممتلئة).'));
             });
         }
 
@@ -770,8 +805,9 @@
             return new Promise((resolve, reject) => {
                 const tx = database.transaction(STORE_SUBJECTS, 'readwrite');
                 const req = tx.objectStore(STORE_SUBJECTS).delete(subId);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
+                tx.onabort = () => reject(tx.error || new Error('فشلت عملية الحفظ (قد تكون المساحة ممتلئة).'));
             });
         }
 
@@ -780,8 +816,9 @@
             return new Promise((resolve, reject) => {
                 const tx = database.transaction(STORE_FILES, 'readwrite');
                 const req = tx.objectStore(STORE_FILES).put(fileRecord);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
+                tx.onabort = () => reject(tx.error || new Error('فشلت عملية الحفظ (قد تكون المساحة ممتلئة).'));
             });
         }
 
@@ -801,8 +838,9 @@
             return new Promise((resolve, reject) => {
                 const tx = database.transaction(STORE_FILES, 'readwrite');
                 const req = tx.objectStore(STORE_FILES).delete(fileId);
-                req.onsuccess = () => resolve();
-                req.onerror = () => reject(req.error);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
+                tx.onabort = () => reject(tx.error || new Error('فشلت عملية الحفظ (قد تكون المساحة ممتلئة).'));
             });
         }
 
@@ -820,7 +858,7 @@
         }
 
         async function migrateLegacyLocalStorageToIDB() {
-            const legacyRaw = localStorage.getItem('academic_db');
+            const legacyRaw = safeGetItem('academic_db');
             if (!legacyRaw) return;
             try {
                 const legacySubjects = JSON.parse(legacyRaw);
@@ -855,7 +893,7 @@
                         });
                     }
                 }
-                localStorage.removeItem('academic_db');
+                safeRemoveItem('academic_db');
             } catch (err) {
                 console.error('Migration note:', err);
             }
@@ -877,9 +915,12 @@
         }
 
         // --- 1. النظام الأمني (تجزئة SHA-256 للرمز PIN) ---
-        let savedPinHash = localStorage.getItem('app_pin_hash');
+        let savedPinHash = safeGetItem('app_pin_hash');
 
         async function hashPin(pin) {
+            if (!window.crypto || !window.crypto.subtle) {
+                throw new Error('NO_CRYPTO');
+            }
             const encoder = new TextEncoder();
             const data = encoder.encode(pin + ':uni_assistant_salt_v1');
             const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -919,7 +960,9 @@
 
         async function unlockApp() {
             const input = document.getElementById('pinInput').value.trim();
-            const inputHash = await hashPin(input);
+            let inputHash;
+            try { inputHash = await hashPin(input); }
+            catch (e) { alert('التشفير غير متاح في هذا المتصفح/السياق (يلزم فتح الصفحة عبر https).'); return; }
             if (inputHash === savedPinHash) { 
                 document.getElementById('pinModal').style.display = 'none'; 
                 document.getElementById('pinInput').value = '';
@@ -935,8 +978,10 @@
                 alert('يرجى إدخال رمز مكون من 4 أرقام صحيحة!'); 
                 return; 
             }
-            const hashed = await hashPin(newP);
-            localStorage.setItem('app_pin_hash', hashed);
+            let hashed;
+            try { hashed = await hashPin(newP); }
+            catch (e) { alert('التشفير غير متاح في هذا المتصفح/السياق (يلزم فتح الصفحة عبر https).'); return; }
+            if (!safeSetItem('app_pin_hash', hashed)) return;
             savedPinHash = hashed;
             document.getElementById('createPinInput').value = '';
             updatePinSettingsUI();
@@ -946,10 +991,13 @@
         async function changePin() {
             const oldP = document.getElementById('oldPin').value.trim();
             const newP = document.getElementById('newPin').value.trim();
-            if (await hashPin(oldP) !== savedPinHash) { alert('الرمز السري الحالي غير صحيح!'); return; }
+            let oldHash;
+            try { oldHash = await hashPin(oldP); }
+            catch (e) { alert('التشفير غير متاح في هذا المتصفح/السياق (يلزم فتح الصفحة عبر https).'); return; }
+            if (oldHash !== savedPinHash) { alert('الرمز السري الحالي غير صحيح!'); return; }
             if (!/^\d{4}$/.test(newP)) { alert('أدخل رمز جديد من 4 أرقام!'); return; }
             const newHashed = await hashPin(newP);
-            localStorage.setItem('app_pin_hash', newHashed); 
+            if (!safeSetItem('app_pin_hash', newHashed)) return;
             savedPinHash = newHashed;
             document.getElementById('oldPin').value = ''; 
             document.getElementById('newPin').value = '';
@@ -958,7 +1006,7 @@
 
         function disablePin() {
             if (confirm('هل أنت متأكد من إلغاء القفل؟ سيفتح التطبيق مباشرة دون طلب رمز.')) {
-                localStorage.removeItem('app_pin_hash');
+                safeRemoveItem('app_pin_hash');
                 savedPinHash = null;
                 document.getElementById('oldPin').value = '';
                 document.getElementById('newPin').value = '';
@@ -970,7 +1018,7 @@
         function saveEmail() {
             const email = document.getElementById('emailInput').value.trim();
             if (email) {
-                localStorage.setItem('user_email', email);
+                if (!safeSetItem('user_email', email)) return;
                 document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
                 alert('تم الحفظ!');
             }
@@ -979,19 +1027,25 @@
         function saveGeminiKey() {
             const key = document.getElementById('geminiApiKeyInput').value.trim();
             if (!key) { alert('أدخل مفتاح Gemini API أولاً'); return; }
-            localStorage.setItem('gemini_api_key', key);
+            if (!safeSetItem('gemini_api_key', key)) return;
             alert('تم حفظ مفتاح Gemini API بنجاح!');
         }
 
         function getGeminiKey() {
-            return localStorage.getItem('gemini_api_key') || '';
+            return safeGetItem('gemini_api_key') || '';
         }
 
         // --- 2. التبديل الليلي/النهاري ---
-        function toggleTheme() {
+        function applyTheme(theme) {
             const html = document.documentElement;
-            if (html.classList.contains('dark')) { html.classList.remove('dark'); html.classList.add('light'); }
-            else { html.classList.remove('light'); html.classList.add('dark'); }
+            html.classList.remove('dark', 'light');
+            html.classList.add(theme === 'light' ? 'light' : 'dark');
+        }
+
+        function toggleTheme() {
+            const next = document.documentElement.classList.contains('dark') ? 'light' : 'dark';
+            applyTheme(next);
+            safeSetItem('theme', next);
         }
 
         // --- 3. التنقل بين التبويبات ---
@@ -1004,6 +1058,8 @@
 
         // --- 4. المواد والمحاضرات عبر IndexedDB ---
         let db = [];
+        let renderSeq = 0;
+        let pdfSelectionSeq = 0;
         let extractedPdfText = '';
         let selectedPdfFile = null;
         let currentAudioBlob = null;
@@ -1070,6 +1126,7 @@
             const statusEl = document.getElementById('pdfExtractStatus');
             extractedPdfText = '';
             selectedPdfFile = null;
+            const mySeq = ++pdfSelectionSeq;
 
             if (!file) {
                 statusEl.innerText = '';
@@ -1082,7 +1139,9 @@
             statusEl.style.color = 'var(--text-secondary)';
 
             try {
-                extractedPdfText = await extractTextFromPdfFile(file);
+                const text = await extractTextFromPdfFile(file);
+                if (mySeq !== pdfSelectionSeq) return;
+                extractedPdfText = text;
                 if (extractedPdfText.length > 0) {
                     statusEl.innerText = `✅ جاهز للحفظ في IndexedDB (${sizeMB} MB) + تم استخراج ${extractedPdfText.length} حرف`;
                     statusEl.style.color = '#10B981';
@@ -1091,6 +1150,7 @@
                     statusEl.style.color = '#F59E0B';
                 }
             } catch (err) {
+                if (mySeq !== pdfSelectionSeq) return;
                 statusEl.innerText = `✅ ملف PDF جاهز للحفظ (${sizeMB} MB) بدون استخراج نص`;
                 statusEl.style.color = '#F59E0B';
             }
@@ -1128,6 +1188,13 @@
             }
         }
 
+        // الشاشة تُغلق تلقائياً عند إخفاء الصفحة، لذا نعيد طلب القفل عند الرجوع أثناء التسجيل
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && mediaRecorder && mediaRecorder.state === 'recording') {
+                requestWakeLock();
+            }
+        });
+
         function stopMediaTracks() {
             if (mediaRecorder && mediaRecorder.stream) {
                 mediaRecorder.stream.getTracks().forEach(track => track.stop());
@@ -1140,10 +1207,11 @@
             const fileInput = document.getElementById('lectureAudioFile');
 
             if (!mediaRecorder || mediaRecorder.state === 'inactive') {
+                let stream = null;
                 try {
                     fileInput.value = '';
                     currentAudioBlob = null;
-                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                     mediaRecorder = new MediaRecorder(stream);
                     audioChunks = [];
                     await requestWakeLock();
@@ -1165,9 +1233,13 @@
                     };
                     mediaRecorder.start();
                 } catch(e) {
-                    stopMediaTracks();
+                    if (stream) stream.getTracks().forEach(track => track.stop());
                     releaseWakeLock();
-                    alert("يرجى إعطاء صلاحية استخدام الميكروفون للمتصفح!");
+                    btn.innerText = '🎤 بدء التسجيل';
+                    statusEl.innerText = '';
+                    alert(e && e.name === 'NotAllowedError'
+                        ? 'يرجى إعطاء صلاحية استخدام الميكروفون للمتصفح!'
+                        : 'تعذر بدء التسجيل الصوتي: ' + ((e && e.message) || 'غير مدعوم في هذا المتصفح'));
                 }
             } else {
                 btn.disabled = true;
@@ -1183,6 +1255,7 @@
             const audioInput = document.getElementById('lectureAudioFile');
             const saveBtn = document.getElementById('saveLectureBtn');
 
+            if (mediaRecorder && mediaRecorder.state === 'recording') { alert('أوقف التسجيل أولاً قبل حفظ المحاضرة.'); return; }
             if (!subId || !title) { alert('اختر المادة وعنوان المحاضرة'); return; }
             const subject = db.find(s => String(s.id) === String(subId));
             if (!subject) return;
@@ -1257,42 +1330,81 @@
         }
 
         async function openStoredPdf(pdfFileId) {
-            const record = await idbGetFileRecord(pdfFileId);
-            if (!record || !record.blob) {
-                alert('ملف الـ PDF غير متوفر في التخزين.');
-                return;
+            // نفتح النافذة فوراً (ضمن نقرة المستخدم) حتى لا يحظرها المتصفح بعد الـ await
+            const win = window.open('', '_blank');
+            try {
+                const record = await idbGetFileRecord(pdfFileId);
+                if (!record || !record.blob) {
+                    if (win) win.close();
+                    alert('ملف الـ PDF غير متوفر في التخزين.');
+                    return;
+                }
+                const blob = record.blob.type === 'application/pdf'
+                    ? record.blob
+                    : new Blob([record.blob], { type: 'application/pdf' });
+                // لا نلغي الرابط بمؤقّت حتى يعمل التحميل/إعادة التحميل من عارض الـ PDF؛ يُحرَّر عند إغلاق الصفحة
+                const blobUrl = URL.createObjectURL(blob);
+                if (win) {
+                    win.location.href = blobUrl;
+                } else {
+                    const a = document.createElement('a');
+                    a.href = blobUrl; a.target = '_blank'; a.rel = 'noopener';
+                    document.body.appendChild(a); a.click(); a.remove();
+                }
+            } catch (err) {
+                if (win) win.close();
+                alert('تعذر فتح الملف: ' + err.message);
             }
-            const blobUrl = trackObjectUrl(URL.createObjectURL(record.blob));
-            window.open(blobUrl, '_blank');
-            setTimeout(() => {
-                try { URL.revokeObjectURL(blobUrl); } catch (e) {}
-            }, 60000);
         }
 
         function getRelevantMaterialsContext(queryText) {
-            const q = (queryText || '').toLowerCase();
-            const snippets = [];
+            const q = (queryText || '').toLowerCase().trim();
+            // نقسم السؤال إلى كلمات مفتاحية (بدلاً من مطابقة الجملة كاملة التي نادراً ما توجد في الملزمة)
+            const words = Array.from(new Set(
+                q.split(/[\s،,.؟?!:;()\[\]"'\-_/]+/)
+                 .map(w => w.replace(/^ال/, ''))
+                 .filter(w => w.length >= 3)
+            ));
+            const scored = [];
             db.forEach(sub => {
                 (sub.lectures || []).forEach(lec => {
-                    if (lec.pdfText) {
-                        const matches = !q || sub.name.toLowerCase().includes(q) || lec.title.toLowerCase().includes(q) || lec.pdfText.toLowerCase().includes(q);
-                        if (matches) {
-                            snippets.push(`[مادة: ${sub.name} | محاضرة: ${lec.title} | ملف: ${lec.pdfName || 'PDF'}]\n${lec.pdfText.slice(0, 2500)}`);
-                        }
+                    if (!lec.pdfText) return;
+                    const name = String(sub.name || '').toLowerCase();
+                    const title = String(lec.title || '').toLowerCase();
+                    const text = lec.pdfText.toLowerCase();
+                    let score = q ? 0 : 1;
+                    let firstHit = -1;
+                    if (q && (name.includes(q) || title.includes(q))) score += 100;
+                    if (q && text.includes(q)) { score += 50; firstHit = text.indexOf(q); }
+                    words.forEach(w => {
+                        if (name.includes(w) || title.includes(w)) score += 5;
+                        const idx = text.indexOf(w);
+                        if (idx !== -1) { score += 1; if (firstHit === -1) firstHit = idx; }
+                    });
+                    if (score > 0) {
+                        const from = firstHit > 500 ? firstHit - 500 : 0;
+                        scored.push({
+                            score,
+                            snippet: `[مادة: ${sub.name} | محاضرة: ${lec.title} | ملف: ${lec.pdfName || 'PDF'}]\n${lec.pdfText.slice(from, from + 2500)}`
+                        });
                     }
                 });
             });
-            return snippets.slice(0, 3).join('\n\n');
+            scored.sort((a, b) => b.score - a.score);
+            return scored.slice(0, 3).map(x => x.snippet).join('\n\n');
         }
 
         async function renderSubjects() {
             revokeAllObjectUrls();
+            const myRender = ++renderSeq;
 
             const container = document.getElementById('subjectsContainer');
             const select = document.getElementById('subjectSelect');
-            select.innerHTML = '<option value="">اختر المادة...</option>';
+            const prevSelected = select.value;
+            let optionsHtml = '<option value="">اختر المادة...</option>';
 
             if (db.length === 0) {
+                select.innerHTML = optionsHtml;
                 container.innerHTML = '<p style="color: var(--text-secondary);">لا توجد مواد مضافة.</p>';
                 return;
             }
@@ -1302,7 +1414,7 @@
                 const safeSubId = escapeHtml(sub.id);
                 const safeSubName = escapeHtml(sub.name);
                 const lectures = sub.lectures || [];
-                select.innerHTML += `<option value="${safeSubId}">${safeSubName}</option>`;
+                optionsHtml += `<option value="${safeSubId}">${safeSubName}</option>`;
 
                 let lecsHtml = lectures.length === 0
                     ? '<p style="color: var(--text-secondary); font-size: 0.85rem;">لا محاضرات مضافة.</p>'
@@ -1347,6 +1459,9 @@
                     </div>
                 `;
             }
+            if (myRender !== renderSeq) return; // تم بدء عرض أحدث، نتجاهل هذا
+            select.innerHTML = optionsHtml;
+            if (prevSelected && db.some(s => String(s.id) === prevSelected)) select.value = prevSelected;
             container.innerHTML = fullHtml;
         }
 
@@ -1356,7 +1471,7 @@
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
             const body = {
                 contents: [{ role: 'user', parts: [{ text: promptText }] }]
             };
@@ -1369,7 +1484,7 @@
 
             const res = await fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
                 body: JSON.stringify(body)
             });
 
@@ -1379,15 +1494,24 @@
             }
 
             const data = await res.json();
-            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (!text) throw new Error('لم يقم Gemini بإرجاع نص.');
-            return text.trim();
+            const parts = data.candidates?.[0]?.content?.parts || [];
+            const text = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim();
+            if (!text) {
+                const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+                throw new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
+            }
+            return text;
         }
 
         function parseJsonSafe(rawText) {
             const cleaned = rawText.replace(/```json|```/gi, '').trim();
             try {
-                return JSON.parse(cleaned);
+                const obj = JSON.parse(cleaned);
+                if (!Array.isArray(obj) && obj && typeof obj === 'object') {
+                    const inner = Object.values(obj).find(v => Array.isArray(v));
+                    if (inner) return inner;
+                }
+                return obj;
             } catch (e) {
                 const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
                 if (arrayMatch) {
@@ -1424,8 +1548,11 @@ ${context ? `استعن بمحتوى المحاضرات التالي إذا كا
             try {
                 const raw = await callGeminiAPI(prompt, 'أنت أستاذ جامعي ومصمم اختبارات دقيق. أعد JSON صالحاً فقط.', true);
                 const parsed = parseJsonSafe(raw);
-                if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('تنسيق الأسئلة غير متوقع.');
-                generatedQuestions = parsed;
+                const valid = Array.isArray(parsed)
+                    ? parsed.filter(x => x && typeof x.question === 'string' && Array.isArray(x.options) && x.options.length >= 2)
+                    : [];
+                if (valid.length === 0) throw new Error('تنسيق الأسئلة غير متوقع.');
+                generatedQuestions = valid;
                 currentQuizIdx = 0;
                 document.getElementById('quizArea').style.display = 'block';
                 renderQuizQuestion();
@@ -1456,19 +1583,21 @@ ${context ? `استعن بمحتوى المحاضرات التالي إذا كا
                 div.innerText = opt;
                 div.onclick = () => {
                     optionsDiv.querySelectorAll('.quiz-option').forEach(el => el.style.pointerEvents = 'none');
-                    if (idx === q.correctIndex) {
+                    if (idx === Number(q.correctIndex)) {
                         div.classList.add('correct');
                         document.getElementById('qFeedback').innerText = `✅ إجابة صحيحة! ${q.explanation || ''}`;
                         document.getElementById('qFeedback').style.color = '#10B981';
                     } else {
                         div.classList.add('wrong');
-                        if (optionsDiv.children[q.correctIndex]) {
-                            optionsDiv.children[q.correctIndex].classList.add('correct');
+                        if (optionsDiv.children[Number(q.correctIndex)]) {
+                            optionsDiv.children[Number(q.correctIndex)].classList.add('correct');
                         }
                         document.getElementById('qFeedback').innerText = `❌ إجابة غير صحيحة. ${q.explanation || ''}`;
                         document.getElementById('qFeedback').style.color = '#EF4444';
                     }
-                    document.getElementById('nextQBtn').style.display = currentQuizIdx < generatedQuestions.length - 1 ? 'inline-flex' : 'none';
+                    const isLast = currentQuizIdx >= generatedQuestions.length - 1;
+                    if (isLast) document.getElementById('qFeedback').innerText += '\n🎉 انتهى الاختبار!';
+                    document.getElementById('nextQBtn').style.display = isLast ? 'none' : 'inline-flex';
                 };
                 optionsDiv.appendChild(div);
             });
@@ -1505,8 +1634,11 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             try {
                 const raw = await callGeminiAPI(prompt, 'أنت مساعد دراسي جامعي. أعد JSON صالحاً فقط.', true);
                 const parsed = parseJsonSafe(raw);
-                if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('لم يتم استلام بطاقات صالحة.');
-                flashCardsList = parsed;
+                const validCards = Array.isArray(parsed)
+                    ? parsed.filter(c => c && typeof c.q === 'string' && typeof c.a === 'string')
+                    : [];
+                if (validCards.length === 0) throw new Error('لم يتم استلام بطاقات صالحة.');
+                flashCardsList = validCards;
                 currentCardIdx = 0;
                 isFlipped = false;
                 updateFlashcardView();
@@ -1559,7 +1691,7 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             const input = document.getElementById('userChatInput');
             const sendBtn = document.getElementById('sendAiBtn');
             const text = input.value.trim();
-            if (!text) return;
+            if (!text || sendBtn.disabled) return;
 
             const container = document.getElementById('chatContainer');
             const userDiv = document.createElement('div');
@@ -1596,8 +1728,8 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
         }
 
         // --- 6. قائمة المهام (To-Do List) ---
-        let tasksDb = JSON.parse(localStorage.getItem('tasks_db')) || [];
-        function saveTasksDb() { localStorage.setItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); }
+        let tasksDb = loadJsonArray('tasks_db');
+        function saveTasksDb() { safeSetItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); }
         function addTask() {
             const title = document.getElementById('taskTitle').value.trim();
             const date = document.getElementById('taskDate').value;
@@ -1629,8 +1761,8 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
         }
 
         // --- 7. حاسبة المعدل التراكمي (GPA Calculator) ---
-        let gpaDb = JSON.parse(localStorage.getItem('gpa_db')) || [];
-        function saveGpaDb() { localStorage.setItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); }
+        let gpaDb = loadJsonArray('gpa_db');
+        function saveGpaDb() { safeSetItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); }
         function addGpaItem() {
             const name = document.getElementById('gpaSubjectName').value.trim();
             const credits = Number(document.getElementById('gpaCredits').value);
@@ -1680,18 +1812,17 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
                 case "mandumah": url = `https://mandumah.com/search?query=${encodeURIComponent(q)}`; break;
                 case "pdfdrive": url = `https://www.pdfdrive.com/search?q=${encodeURIComponent(q)}`; break;
             }
-            window.open(url, '_blank');
+            if (url) window.open(url, '_blank', 'noopener');
         }
 
-        window.onload = async () => {
+        function initApp() {
+            // القفل أولاً وبشكل فوري كي لا يظهر المحتوى قبل تحميل المكتبات والخطوط
             checkPinLock();
-            await openDatabase();
-            await migrateLegacyLocalStorageToIDB();
-            await refreshSubjectsFromIDB();
+            applyTheme(safeGetItem('theme') || 'dark');
             renderTasks();
             renderGpa();
-            const email = localStorage.getItem('user_email');
-            if(email) {
+            const email = safeGetItem('user_email');
+            if (email) {
                 document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
                 document.getElementById('emailInput').value = email;
             }
@@ -1699,7 +1830,29 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             if (savedKey) {
                 document.getElementById('geminiApiKeyInput').value = savedKey;
             }
-        };
+
+            (async () => {
+                try {
+                    await openDatabase();
+                    await migrateLegacyLocalStorageToIDB();
+                    await refreshSubjectsFromIDB();
+                    // طلب تخزين دائم كي لا يحذف المتصفح الملازم والتسجيلات عند ضغط المساحة
+                    if (navigator.storage && navigator.storage.persist) {
+                        navigator.storage.persist().catch(() => {});
+                    }
+                } catch (err) {
+                    console.error(err);
+                    document.getElementById('subjectsContainer').innerHTML =
+                        '<p style="color: #EF4444;">تعذر فتح قاعدة بيانات المتصفح (IndexedDB). قد تكون في وضع التصفح الخاص أو التخزين معطّل.</p>';
+                }
+            })();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
     </script>
 </body>
 </html>
