@@ -62,10 +62,10 @@
             margin: 0; 
             padding: 0; 
             font-family: 'Cairo', 'Plus Jakarta Sans', -apple-system, sans-serif; 
-            transition: background 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
-                        border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), 
-                        box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-                        color 0.3s ease; 
+        }
+
+        .card, .btn, .theme-toggle, .tab-btn, input, select, textarea, header, .nav-tabs, .flashcard, .quiz-option {
+            transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease, transform 0.25s ease;
         }
 
         body { 
@@ -83,7 +83,7 @@
 
         #pinModal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(10, 13, 20, 0.85);
+            background: rgba(10, 13, 20, 0.92);
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
             display: none; justify-content: center; align-items: center; z-index: 2000;
@@ -383,6 +383,9 @@
             height: 40px; 
             margin-top: 6px; 
             border-radius: 30px;
+        }
+
+        html.dark audio {
             filter: invert(0.9) hue-rotate(180deg);
         }
 
@@ -527,7 +530,7 @@
             <label style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">ملف الملزمة (PDF - يُحفظ كاملاً + يُستخرج نصه):</label>
             <input type="file" id="lecturePdfInput" accept="application/pdf" onchange="handlePdfSelection(event)">
             <p id="pdfExtractStatus" style="font-size: 0.8rem; color: var(--text-secondary);"></p>
-            <label style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">تسجيل صوت الدكتور (يعمل بالشاشة المغلقة):</label>
+            <label style="font-size: 0.85rem; color: var(--text-secondary); font-weight: 600;">تسجيل صوت الدكتور (يُبقي الشاشة نشطة أثناء التسجيل):</label>
             <button class="btn btn-outline" id="recBtn" onclick="toggleRecord()">🎤 بدء التسجيل</button>
             <input type="file" id="lectureAudioFile" accept="audio/*" onchange="handleAudioFileSelection(event)">
             <p id="audioStatus" style="font-size: 0.8rem; color: var(--text-secondary);"></p>
@@ -608,7 +611,7 @@
         <div class="card">
             <h2>📊 حاسبة المعدل التراكمي (GPA)</h2>
             <input type="text" id="gpaSubjectName" placeholder="اسم المادة (مثال: رياضيات متقدمة)...">
-            <input type="number" id="gpaCredits" placeholder="عدد الوحدات (الـ Units أو ساعات المادة)..." min="1" max="6">
+            <input type="number" id="gpaCredits" placeholder="عدد الوحدات (الـ Units أو ساعات المادة)..." min="1" max="10" step="0.5">
             <select id="gpaGrade">
                 <option value="5">امتياز (A - 90-100)</option>
                 <option value="4">جيد جداً (B - 80-89)</option>
@@ -680,16 +683,46 @@
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
 
+        // دالة تعقيم النصوص لمنع هجمات XSS
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        // توليد معرف فريد آمن
+        function generateUniqueId() {
+            if (crypto && typeof crypto.randomUUID === 'function') {
+                return crypto.randomUUID();
+            }
+            return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        }
+
         // =========================================================================
-        // 0. طبقة التخزين عالي السعة IndexedDB (للمواد، التسجيلات الصوتية، وملفات PDF)
+        // 0. طبقة التخزين عالي السعة IndexedDB
         // =========================================================================
         const IDB_NAME = 'UniversityAssistantDB';
         const IDB_VERSION = 1;
         const STORE_SUBJECTS = 'subjects';
-        const STORE_FILES = 'lecture_files'; // يخزن Blob الصوت و Blob ملف PDF
+        const STORE_FILES = 'lecture_files';
 
         let idbInstance = null;
         let activeObjectUrls = [];
+
+        function trackObjectUrl(url) {
+            if (url) activeObjectUrls.push(url);
+            return url;
+        }
+
+        function revokeAllObjectUrls() {
+            activeObjectUrls.forEach(u => {
+                try { URL.revokeObjectURL(u); } catch (e) {}
+            });
+            activeObjectUrls = [];
+        }
 
         function openDatabase() {
             return new Promise((resolve, reject) => {
@@ -786,7 +819,6 @@
             }
         }
 
-        // ترحيل تلقائي لأي بيانات قديمة من localStorage إلى IndexedDB
         async function migrateLegacyLocalStorageToIDB() {
             const legacyRaw = localStorage.getItem('academic_db');
             if (!legacyRaw) return;
@@ -796,16 +828,18 @@
                     for (const sub of legacySubjects) {
                         const cleanLectures = [];
                         for (const lec of (sub.lectures || [])) {
+                            const lecId = lec.id || generateUniqueId();
                             let audioFileId = lec.audioFileId || null;
                             if (lec.audioData && !audioFileId) {
                                 const blob = dataUrlToBlob(lec.audioData);
                                 if (blob) {
-                                    audioFileId = `audio_${lec.id}`;
-                                    await idbSaveFileRecord({ id: audioFileId, blob, name: `${lec.title}.mp3`, type: blob.type });
+                                    audioFileId = `audio_${lecId}`;
+                                    await idbSaveFileRecord({ id: audioFileId, blob, name: `${lec.title || 'audio'}.mp3`, type: blob.type });
                                 }
                             }
                             cleanLectures.push({
-                                id: lec.id,
+                                id: lecId,
+                                createdAt: lec.createdAt || Date.now(),
                                 title: lec.title,
                                 pdfName: lec.pdfName || null,
                                 pdfText: lec.pdfText || '',
@@ -813,7 +847,12 @@
                                 audioFileId: audioFileId
                             });
                         }
-                        await idbSaveSubject({ id: sub.id, name: sub.name, lectures: cleanLectures });
+                        await idbSaveSubject({
+                            id: sub.id || generateUniqueId(),
+                            createdAt: sub.createdAt || Date.now(),
+                            name: sub.name,
+                            lectures: cleanLectures
+                        });
                     }
                 }
                 localStorage.removeItem('academic_db');
@@ -850,7 +889,13 @@
         }
 
         function checkPinLock() {
-            document.getElementById('pinModal').style.display = savedPinHash ? 'flex' : 'none';
+            const modal = document.getElementById('pinModal');
+            modal.style.display = savedPinHash ? 'flex' : 'none';
+            if (savedPinHash) {
+                document.body.style.overflow = 'hidden';
+            } else {
+                document.body.style.overflow = '';
+            }
             updatePinSettingsUI();
         }
 
@@ -878,6 +923,7 @@
             if (inputHash === savedPinHash) { 
                 document.getElementById('pinModal').style.display = 'none'; 
                 document.getElementById('pinInput').value = '';
+                document.body.style.overflow = '';
             } else { 
                 alert('الرمز السرّي غير صحيح!'); 
             }
@@ -941,7 +987,7 @@
             return localStorage.getItem('gemini_api_key') || '';
         }
 
-        // --- 2. التموضع الليلي/النهاري ---
+        // --- 2. التبديل الليلي/النهاري ---
         function toggleTheme() {
             const html = document.documentElement;
             if (html.classList.contains('dark')) { html.classList.remove('dark'); html.classList.add('light'); }
@@ -964,7 +1010,7 @@
 
         async function refreshSubjectsFromIDB() {
             db = await idbGetAllSubjects();
-            db.sort((a, b) => a.id - b.id);
+            db.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
             await renderSubjects();
             await updateStorageEstimateUI();
         }
@@ -972,7 +1018,7 @@
         async function addSubject() {
             const name = document.getElementById('newSubjectName').value.trim();
             if (!name) { alert('أدخل اسم المادة'); return; }
-            const newSub = { id: Date.now(), name: name, lectures: [] };
+            const newSub = { id: generateUniqueId(), createdAt: Date.now(), name: name, lectures: [] };
             await idbSaveSubject(newSub);
             document.getElementById('newSubjectName').value = '';
             await refreshSubjectsFromIDB();
@@ -980,9 +1026,9 @@
 
         async function deleteSubject(subId) {
             if (!confirm('متأكد من حذف المادة وجميع محاضراتها وملفاتها؟')) return;
-            const sub = db.find(s => s.id === subId);
+            const sub = db.find(s => String(s.id) === String(subId));
             if (sub) {
-                for (const lec of sub.lectures) {
+                for (const lec of (sub.lectures || [])) {
                     await idbDeleteFileRecord(lec.pdfFileId);
                     await idbDeleteFileRecord(lec.audioFileId);
                 }
@@ -992,14 +1038,14 @@
         }
 
         async function deleteLecture(subId, lecId) {
-            const sub = db.find(s => s.id === subId);
+            const sub = db.find(s => String(s.id) === String(subId));
             if (!sub) return;
-            const lec = sub.lectures.find(l => l.id === lecId);
+            const lec = (sub.lectures || []).find(l => String(l.id) === String(lecId));
             if (lec) {
                 await idbDeleteFileRecord(lec.pdfFileId);
                 await idbDeleteFileRecord(lec.audioFileId);
             }
-            sub.lectures = sub.lectures.filter(l => l.id !== lecId);
+            sub.lectures = (sub.lectures || []).filter(l => String(l.id) !== String(lecId));
             await idbSaveSubject(sub);
             await refreshSubjectsFromIDB();
         }
@@ -1054,6 +1100,7 @@
             const file = event.target.files[0];
             const statusEl = document.getElementById('audioStatus');
             if (!file) {
+                currentAudioBlob = null;
                 statusEl.innerText = '';
                 return;
             }
@@ -1077,59 +1124,74 @@
 
         function releaseWakeLock() {
             if (wakeLock !== null) {
-                wakeLock.release().then(() => { wakeLock = null; });
+                wakeLock.release().then(() => { wakeLock = null; }).catch(() => {});
+            }
+        }
+
+        function stopMediaTracks() {
+            if (mediaRecorder && mediaRecorder.stream) {
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
             }
         }
 
         async function toggleRecord() {
             const btn = document.getElementById('recBtn');
             const statusEl = document.getElementById('audioStatus');
+            const fileInput = document.getElementById('lectureAudioFile');
+
             if (!mediaRecorder || mediaRecorder.state === 'inactive') {
                 try {
+                    fileInput.value = '';
+                    currentAudioBlob = null;
                     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
                     mediaRecorder = new MediaRecorder(stream);
-                    mediaRecorder.start();
                     audioChunks = [];
                     await requestWakeLock();
-                    btn.innerText = '⏹️ إيقاف التسجيل (يعمل بالشاشة المغلقة)';
+                    btn.innerText = '⏹️ إيقاف التسجيل';
                     statusEl.innerText = '🔴 جاري التسجيل الصوتي...';
                     statusEl.style.color = '#EF4444';
                     mediaRecorder.ondataavailable = e => {
                         if (e.data && e.data.size > 0) audioChunks.push(e.data);
                     };
+                    mediaRecorder.onstop = () => {
+                        stopMediaTracks();
+                        releaseWakeLock();
+                        const mimeType = mediaRecorder.mimeType || 'audio/webm';
+                        currentAudioBlob = new Blob(audioChunks, { type: mimeType });
+                        const sizeMB = (currentAudioBlob.size / (1024 * 1024)).toFixed(2);
+                        btn.innerText = '🎤 تسجيل مجدداً';
+                        statusEl.innerText = `✅ تم تسجيل الصوت بنجاح (${sizeMB} MB) وجاهز للحفظ في IndexedDB`;
+                        statusEl.style.color = '#10B981';
+                    };
+                    mediaRecorder.start();
                 } catch(e) {
+                    stopMediaTracks();
+                    releaseWakeLock();
                     alert("يرجى إعطاء صلاحية استخدام الميكروفون للمتصفح!");
                 }
             } else {
+                btn.disabled = true;
                 mediaRecorder.stop();
-                releaseWakeLock();
-                btn.innerText = '🎤 تسجيل مجدداً';
-                mediaRecorder.onstop = () => {
-                    const mimeType = mediaRecorder.mimeType || 'audio/webm';
-                    currentAudioBlob = new Blob(audioChunks, { type: mimeType });
-                    const sizeMB = (currentAudioBlob.size / (1024 * 1024)).toFixed(2);
-                    statusEl.innerText = `✅ تم تسجيل الصوت بنجاح (${sizeMB} MB) وجاهز للحفظ في IndexedDB`;
-                    statusEl.style.color = '#10B981';
-                };
+                setTimeout(() => { btn.disabled = false; }, 200);
             }
         }
 
         async function saveLecture() {
-            const subId = Number(document.getElementById('subjectSelect').value);
+            const subId = document.getElementById('subjectSelect').value;
             const title = document.getElementById('lectureTitleInput').value.trim();
             const pdfInput = document.getElementById('lecturePdfInput');
             const audioInput = document.getElementById('lectureAudioFile');
             const saveBtn = document.getElementById('saveLectureBtn');
 
             if (!subId || !title) { alert('اختر المادة وعنوان المحاضرة'); return; }
-            const subject = db.find(s => s.id === subId);
+            const subject = db.find(s => String(s.id) === String(subId));
             if (!subject) return;
 
             saveBtn.disabled = true;
             saveBtn.innerText = '⏳ جاري الحفظ في قاعدة البيانات...';
 
             try {
-                const lecId = Date.now();
+                const lecId = generateUniqueId();
                 const pdfFile = pdfInput.files[0] || selectedPdfFile;
                 let pdfText = extractedPdfText;
                 let pdfFileId = null;
@@ -1149,19 +1211,21 @@
                     });
                 }
 
+                const audioToSave = audioInput.files[0] || currentAudioBlob;
                 let audioFileId = null;
-                if (currentAudioBlob) {
+                if (audioToSave) {
                     audioFileId = `audio_${lecId}`;
                     await idbSaveFileRecord({
                         id: audioFileId,
-                        blob: currentAudioBlob,
-                        name: currentAudioBlob.name || `${title}.webm`,
-                        type: currentAudioBlob.type || 'audio/webm'
+                        blob: audioToSave,
+                        name: audioToSave.name || `${title}.webm`,
+                        type: audioToSave.type || 'audio/webm'
                     });
                 }
 
                 const newLec = {
                     id: lecId,
+                    createdAt: Date.now(),
                     title: title,
                     pdfName: pdfName,
                     pdfText: pdfText || '',
@@ -1169,6 +1233,7 @@
                     audioFileId: audioFileId
                 };
 
+                subject.lectures = subject.lectures || [];
                 subject.lectures.push(newLec);
                 await idbSaveSubject(subject);
 
@@ -1177,6 +1242,7 @@
                 audioInput.value = '';
                 document.getElementById('pdfExtractStatus').innerText = '';
                 document.getElementById('audioStatus').innerText = '';
+                document.getElementById('recBtn').innerText = '🎤 بدء التسجيل';
                 extractedPdfText = '';
                 selectedPdfFile = null;
                 currentAudioBlob = null;
@@ -1196,15 +1262,18 @@
                 alert('ملف الـ PDF غير متوفر في التخزين.');
                 return;
             }
-            const blobUrl = URL.createObjectURL(record.blob);
+            const blobUrl = trackObjectUrl(URL.createObjectURL(record.blob));
             window.open(blobUrl, '_blank');
+            setTimeout(() => {
+                try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+            }, 60000);
         }
 
         function getRelevantMaterialsContext(queryText) {
             const q = (queryText || '').toLowerCase();
             const snippets = [];
             db.forEach(sub => {
-                sub.lectures.forEach(lec => {
+                (sub.lectures || []).forEach(lec => {
                     if (lec.pdfText) {
                         const matches = !q || sub.name.toLowerCase().includes(q) || lec.title.toLowerCase().includes(q) || lec.pdfText.toLowerCase().includes(q);
                         if (matches) {
@@ -1217,9 +1286,7 @@
         }
 
         async function renderSubjects() {
-            // تحرير روابط Blob القديمة من الذاكرة قبل إعادة الرسم
-            activeObjectUrls.forEach(u => URL.revokeObjectURL(u));
-            activeObjectUrls = [];
+            revokeAllObjectUrls();
 
             const container = document.getElementById('subjectsContainer');
             const select = document.getElementById('subjectSelect');
@@ -1232,39 +1299,50 @@
 
             let fullHtml = '';
             for (const sub of db) {
-                select.innerHTML += `<option value="${sub.id}">${sub.name}</option>`;
-                let lecsHtml = sub.lectures.length === 0
+                const safeSubId = escapeHtml(sub.id);
+                const safeSubName = escapeHtml(sub.name);
+                const lectures = sub.lectures || [];
+                select.innerHTML += `<option value="${safeSubId}">${safeSubName}</option>`;
+
+                let lecsHtml = lectures.length === 0
                     ? '<p style="color: var(--text-secondary); font-size: 0.85rem;">لا محاضرات مضافة.</p>'
                     : '';
 
-                for (const lec of sub.lectures) {
+                for (const lec of lectures) {
+                    const safeLecId = escapeHtml(lec.id);
+                    const safeLecTitle = escapeHtml(lec.title);
+                    const safePdfName = escapeHtml(lec.pdfName || 'PDF');
+                    const safePdfFileId = escapeHtml(lec.pdfFileId || '');
                     const hasText = lec.pdfText && lec.pdfText.length > 0;
+
                     let audioSrc = '';
                     if (lec.audioFileId) {
                         const audioRec = await idbGetFileRecord(lec.audioFileId);
                         if (audioRec && audioRec.blob) {
-                            audioSrc = URL.createObjectURL(audioRec.blob);
-                            activeObjectUrls.push(audioSrc);
+                            audioSrc = trackObjectUrl(URL.createObjectURL(audioRec.blob));
                         }
                     }
 
                     lecsHtml += `
                         <div class="lecture-item">
-                            <div class="lecture-title">📌 ${lec.title}</div>
+                            <div class="lecture-title">📌 ${safeLecTitle}</div>
                             <div class="lecture-actions">
-                                ${lec.pdfName ? `<span style="font-size: 0.85rem; color: var(--accent); font-weight:600;">📄 ${lec.pdfName} ${hasText ? `(${lec.pdfText.length} حرف)` : ''}</span>` : ''}
-                                ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" onclick="openStoredPdf('${lec.pdfFileId}')">📖 فتح PDF</button>` : ''}
-                                <button class="btn-danger" onclick="deleteLecture(${sub.id}, ${lec.id})">حذف</button>
+                                ${lec.pdfName ? `<span style="font-size: 0.85rem; color: var(--accent); font-weight:600;">📄 ${safePdfName} ${hasText ? `(${lec.pdfText.length} حرف)` : ''}</span>` : ''}
+                                ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-pdf-id="${safePdfFileId}" onclick="openStoredPdf(this.dataset.pdfId)">📖 فتح PDF</button>` : ''}
+                                <button class="btn-danger" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="deleteLecture(this.dataset.subId, this.dataset.lecId)">حذف</button>
                             </div>
-                            ${hasText ? `<div class="pdf-preview-box">${lec.pdfText.slice(0, 400).replace(/</g, '&lt;')}${lec.pdfText.length > 400 ? '...' : ''}</div>` : ''}
-                            ${audioSrc ? `<audio controls src="${audioSrc}"></audio>` : ''}
+                            ${hasText ? `<div class="pdf-preview-box">${escapeHtml(lec.pdfText.slice(0, 400))}${lec.pdfText.length > 400 ? '...' : ''}</div>` : ''}
+                            ${audioSrc ? `<audio controls src="${escapeHtml(audioSrc)}"></audio>` : ''}
                         </div>
                     `;
                 }
 
                 fullHtml += `
                     <div class="subject-box">
-                        <div class="subject-header"><span>📂 ${sub.name} (${sub.lectures.length})</span><button class="btn-danger" onclick="deleteSubject(${sub.id})">حذف المادة</button></div>
+                        <div class="subject-header">
+                            <span>📂 ${safeSubName} (${lectures.length})</span>
+                            <button class="btn-danger" data-sub-id="${safeSubId}" onclick="deleteSubject(this.dataset.subId)">حذف المادة</button>
+                        </div>
                         ${lecsHtml}
                     </div>
                 `;
@@ -1272,8 +1350,8 @@
             container.innerHTML = fullHtml;
         }
 
-        // --- 5. الاتصال الفعلي بـ Gemini API (الامتحانات، الفلاش كارد، المساعد الذكي) ---
-        async function callGeminiAPI(promptText, systemInstruction = '') {
+        // --- 5. الاتصال الفعلي بـ Gemini API ---
+        async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
             const apiKey = getGeminiKey();
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
@@ -1284,6 +1362,9 @@
             };
             if (systemInstruction) {
                 body.systemInstruction = { parts: [{ text: systemInstruction }] };
+            }
+            if (jsonMode) {
+                body.generationConfig = { responseMimeType: 'application/json' };
             }
 
             const res = await fetch(endpoint, {
@@ -1305,7 +1386,15 @@
 
         function parseJsonSafe(rawText) {
             const cleaned = rawText.replace(/```json|```/gi, '').trim();
-            return JSON.parse(cleaned);
+            try {
+                return JSON.parse(cleaned);
+            } catch (e) {
+                const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
+                if (arrayMatch) {
+                    return JSON.parse(arrayMatch[0]);
+                }
+                throw e;
+            }
         }
 
         let generatedQuestions = [];
@@ -1322,7 +1411,7 @@
             const context = getRelevantMaterialsContext(topic);
             const prompt = `أنشئ 3 أسئلة اختيار من متعدد باللغة العربية حول الموضوع: "${topic}".
 ${context ? `استعن بمحتوى المحاضرات التالي إذا كان مرتبطاً:\n${context}\n` : ''}
-أعد النتيجة بصيغة JSON فقط كمصفوفة من 3 كائنات بهذا الشكل الدقيق دون أي شرح إضافي:
+أعد النتيجة بصيغة JSON فقط كمصفوفة من 3 كائنات بهذا الشكل الدقيق:
 [
   {
     "question": "نص السؤال",
@@ -1333,7 +1422,7 @@ ${context ? `استعن بمحتوى المحاضرات التالي إذا كا
 ]`;
 
             try {
-                const raw = await callGeminiAPI(prompt, 'أنت أستاذ جامعي ومصمم اختبارات دقيق. أعد JSON صالحاً فقط.');
+                const raw = await callGeminiAPI(prompt, 'أنت أستاذ جامعي ومصمم اختبارات دقيق. أعد JSON صالحاً فقط.', true);
                 const parsed = parseJsonSafe(raw);
                 if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('تنسيق الأسئلة غير متوقع.');
                 generatedQuestions = parsed;
@@ -1361,7 +1450,7 @@ ${context ? `استعن بمحتوى المحاضرات التالي إذا كا
             const optionsDiv = document.getElementById('qOptions');
             optionsDiv.innerHTML = '';
 
-            q.options.forEach((opt, idx) => {
+            (q.options || []).forEach((opt, idx) => {
                 const div = document.createElement('div');
                 div.className = 'quiz-option';
                 div.innerText = opt;
@@ -1414,7 +1503,7 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
 ]`;
 
             try {
-                const raw = await callGeminiAPI(prompt, 'أنت مساعد دراسي جامعي. أعد JSON صالحاً فقط.');
+                const raw = await callGeminiAPI(prompt, 'أنت مساعد دراسي جامعي. أعد JSON صالحاً فقط.', true);
                 const parsed = parseJsonSafe(raw);
                 if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('لم يتم استلام بطاقات صالحة.');
                 flashCardsList = parsed;
@@ -1473,12 +1562,18 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             if (!text) return;
 
             const container = document.getElementById('chatContainer');
-            container.innerHTML += `<div class="chat-msg user-msg">${text.replace(/</g, '&lt;')}</div>`;
+            const userDiv = document.createElement('div');
+            userDiv.className = 'chat-msg user-msg';
+            userDiv.innerText = text;
+            container.appendChild(userDiv);
+
             input.value = '';
             container.scrollTop = container.scrollHeight;
 
-            const loadingId = 'ai-loading-' + Date.now();
-            container.innerHTML += `<div class="chat-msg bot-msg" id="${loadingId}">⏳ جاري التفكير مع Gemini...</div>`;
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'chat-msg bot-msg';
+            loadingDiv.innerText = '⏳ جاري التفكير مع Gemini...';
+            container.appendChild(loadingDiv);
             container.scrollTop = container.scrollHeight;
             sendBtn.disabled = true;
 
@@ -1489,15 +1584,11 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
                     prompt,
                     'أنت مساعد جامعي ذكي يتحدث بلهجة شبابية ودودة وواضحة بالعربية، تشرح المفاهيم الصعبة ببساطة وتنظيم.'
                 );
-                const loadingEl = document.getElementById(loadingId);
-                if (loadingEl) loadingEl.innerText = reply;
+                loadingDiv.innerText = reply;
             } catch (err) {
-                const loadingEl = document.getElementById(loadingId);
-                if (loadingEl) {
-                    loadingEl.innerText = err.message === 'NO_API_KEY'
-                        ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
-                        : 'عذراً، حدث خطأ في الاتصال بـ Gemini: ' + err.message;
-                }
+                loadingDiv.innerText = err.message === 'NO_API_KEY'
+                    ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
+                    : 'عذراً، حدث خطأ في الاتصال بـ Gemini: ' + err.message;
             } finally {
                 sendBtn.disabled = false;
                 container.scrollTop = container.scrollHeight;
@@ -1511,27 +1602,27 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             const title = document.getElementById('taskTitle').value.trim();
             const date = document.getElementById('taskDate').value;
             if(!title) { alert('أدخل عنوان المهمة'); return; }
-            tasksDb.push({ id: Date.now(), title, date, done: false });
+            tasksDb.push({ id: generateUniqueId(), title, date, done: false });
             document.getElementById('taskTitle').value = ''; document.getElementById('taskDate').value = '';
             saveTasksDb();
         }
         function toggleTask(id) {
-            const t = tasksDb.find(x => x.id === id);
+            const t = tasksDb.find(x => String(x.id) === String(id));
             if(t) { t.done = !t.done; saveTasksDb(); }
         }
-        function deleteTask(id) { tasksDb = tasksDb.filter(x => x.id !== id); saveTasksDb(); }
+        function deleteTask(id) { tasksDb = tasksDb.filter(x => String(x.id) !== String(id)); saveTasksDb(); }
         function renderTasks() {
             const container = document.getElementById('tasksContainer');
-            if(tasksDb.length === 0) { container.innerHTML = '<p style="color: var(--text-secondary);">لا توجد مهام مضافة في الأرشيف.</p>'; return; }
+            if(tasksDb.length === 0) { container.innerHTML = '<p style="color: var(--text-secondary);">لا توجد مهام مضافة حالياً في الأرشيف.</p>'; return; }
             container.innerHTML = tasksDb.map(t => `
                 <div class="task-item">
                     <div>
-                        <span class="${t.done ? 'task-done' : ''}" style="font-weight: 600;">${t.title}</span>
-                        ${t.date ? `<br><small style="color: var(--text-secondary);">📅 الاستحقاق: ${t.date}</small>` : ''}
+                        <span class="${t.done ? 'task-done' : ''}" style="font-weight: 600;">${escapeHtml(t.title)}</span>
+                        ${t.date ? `<br><small style="color: var(--text-secondary);">📅 الاستحقاق: ${escapeHtml(t.date)}</small>` : ''}
                     </div>
                     <div style="display: flex; gap: 8px;">
-                        <button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" onclick="toggleTask(${t.id})">${t.done ? 'إلغاء' : 'إنجاز'}</button>
-                        <button class="btn-danger" onclick="deleteTask(${t.id})">حذف</button>
+                        <button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-task-id="${escapeHtml(t.id)}" onclick="toggleTask(this.dataset.taskId)">${t.done ? 'إلغاء' : 'إنجاز'}</button>
+                        <button class="btn-danger" data-task-id="${escapeHtml(t.id)}" onclick="deleteTask(this.dataset.taskId)">حذف</button>
                     </div>
                 </div>
             `).join('');
@@ -1544,12 +1635,12 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             const name = document.getElementById('gpaSubjectName').value.trim();
             const credits = Number(document.getElementById('gpaCredits').value);
             const grade = Number(document.getElementById('gpaGrade').value);
-            if(!name || !credits) { alert('أدخل اسم المادة وحدات المادة بشكل صحيح'); return; }
-            gpaDb.push({ id: Date.now(), name, credits, grade });
+            if(!name || Number.isNaN(credits) || credits <= 0) { alert('أدخل اسم المادة وعدد وحدات صحيح أكبر من الصفر'); return; }
+            gpaDb.push({ id: generateUniqueId(), name, credits, grade });
             document.getElementById('gpaSubjectName').value = ''; document.getElementById('gpaCredits').value = '';
             saveGpaDb();
         }
-        function deleteGpaItem(id) { gpaDb = gpaDb.filter(x => x.id !== id); saveGpaDb(); }
+        function deleteGpaItem(id) { gpaDb = gpaDb.filter(x => String(x.id) !== String(id)); saveGpaDb(); }
         function clearGpaList() { if(confirm('إعادة ضبط الحاسبة؟')) { gpaDb = []; saveGpaDb(); } }
         function renderGpa() {
             const container = document.getElementById('gpaListContainer');
@@ -1564,8 +1655,8 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
                 totalCredits += item.credits;
                 return `
                     <div class="gpa-item">
-                        <span>📚 ${item.name} (وحدات: ${item.credits}, تقدير: ${item.grade})</span>
-                        <button class="btn-danger" onclick="deleteGpaItem(${item.id})">حذف</button>
+                        <span>📚 ${escapeHtml(item.name)} (وحدات: ${escapeHtml(item.credits)}, تقدير: ${escapeHtml(item.grade)})</span>
+                        <button class="btn-danger" data-gpa-id="${escapeHtml(item.id)}" onclick="deleteGpaItem(this.dataset.gpaId)">حذف</button>
                     </div>
                 `;
             }).join('');
@@ -1577,7 +1668,7 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
         function searchScholar() {
             const q = document.getElementById('scholarQuery').value.trim();
             const engine = document.getElementById('engineSelect').value;
-            if(!q) { alert('يرجى أدخال كلمة البحث أولاً'); return; }
+            if(!q) { alert('يرجى إدخال كلمة البحث أولاً'); return; }
             
             let url = "";
             switch(engine) {
