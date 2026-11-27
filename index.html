@@ -81,6 +81,58 @@
             margin: 0 auto;
         }
 
+        /* شريط التنبيه العلوي لتفعيل مفتاح Gemini */
+        .top-notice-banner {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 12px 18px;
+            margin-bottom: 18px;
+            border-radius: var(--radius-md);
+            background: rgba(139, 92, 246, 0.14);
+            border: 1px solid var(--border-highlight);
+            box-shadow: var(--shadow-glow);
+            color: var(--text-primary);
+            font-size: 0.95rem;
+            font-weight: 700;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+
+        .top-notice-banner.show {
+            display: flex;
+        }
+
+        .gemini-pin-link {
+            color: #F59E0B;
+            text-decoration: underline;
+            cursor: pointer;
+            font-weight: 800;
+            background: none;
+            border: none;
+            font-size: inherit;
+            padding: 0 3px;
+            transition: color 0.2s ease, transform 0.2s ease;
+        }
+
+        .gemini-pin-link:hover {
+            color: #FBBF24;
+        }
+
+        html.light .gemini-pin-link {
+            color: #D97706;
+        }
+
+        html.light .gemini-pin-link:hover {
+            color: #B45309;
+        }
+
+        @media print {
+            .top-notice-banner { display: none !important; }
+        }
+
         #pinModal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(10, 13, 20, 0.92);
@@ -499,6 +551,12 @@
 </head>
 <body>
 
+    <!-- شريط التنبيه العلوي لتفعيل Gemini PIN -->
+    <div id="geminiTopBanner" class="top-notice-banner" role="alert">
+        <span>لاستخدام افضل يجب تفعيل</span>
+        <button type="button" class="gemini-pin-link" onclick="openGoogleAiStudioForKey()">Gemini PIN</button>
+    </div>
+
     <!-- 1. شاشة القفل بالرمز السري -->
     <div id="pinModal">
         <div class="modal-content">
@@ -712,7 +770,7 @@
             return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
         }
 
-        // وصول آمن لـ localStorage (قد يرمي خطأ في الوضع الخاص أو عند امتلاء المساحة أو تعطيله)
+        // وصول آمن لـ localStorage
         function safeGetItem(key) {
             try { return window.localStorage.getItem(key); } catch (e) { return null; }
         }
@@ -1028,11 +1086,34 @@
             const key = document.getElementById('geminiApiKeyInput').value.trim();
             if (!key) { alert('أدخل مفتاح Gemini API أولاً'); return; }
             if (!safeSetItem('gemini_api_key', key)) return;
+            updateGeminiBannerVisibility();
             alert('تم حفظ مفتاح Gemini API بنجاح!');
         }
 
         function getGeminiKey() {
             return safeGetItem('gemini_api_key') || '';
+        }
+
+        function openGoogleAiStudioForKey() {
+            window.open('https://aistudio.google.com/apikey', '_blank', 'noopener,noreferrer');
+            const settingsTabBtn = document.querySelector(".tab-btn[onclick*='tab-settings']");
+            if (settingsTabBtn) {
+                switchTab('tab-settings', settingsTabBtn);
+            }
+            const keyInput = document.getElementById('geminiApiKeyInput');
+            if (keyInput) {
+                setTimeout(() => keyInput.focus(), 200);
+            }
+        }
+
+        function updateGeminiBannerVisibility() {
+            const banner = document.getElementById('geminiTopBanner');
+            if (!banner) return;
+            if (getGeminiKey().trim()) {
+                banner.classList.remove('show');
+            } else {
+                banner.classList.add('show');
+            }
         }
 
         // --- 2. التبديل الليلي/النهاري ---
@@ -1188,7 +1269,6 @@
             }
         }
 
-        // الشاشة تُغلق تلقائياً عند إخفاء الصفحة، لذا نعيد طلب القفل عند الرجوع أثناء التسجيل
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && mediaRecorder && mediaRecorder.state === 'recording') {
                 requestWakeLock();
@@ -1330,7 +1410,6 @@
         }
 
         async function openStoredPdf(pdfFileId) {
-            // نفتح النافذة فوراً (ضمن نقرة المستخدم) حتى لا يحظرها المتصفح بعد الـ await
             const win = window.open('', '_blank');
             try {
                 const record = await idbGetFileRecord(pdfFileId);
@@ -1342,7 +1421,6 @@
                 const blob = record.blob.type === 'application/pdf'
                     ? record.blob
                     : new Blob([record.blob], { type: 'application/pdf' });
-                // لا نلغي الرابط بمؤقّت حتى يعمل التحميل/إعادة التحميل من عارض الـ PDF؛ يُحرَّر عند إغلاق الصفحة
                 const blobUrl = URL.createObjectURL(blob);
                 if (win) {
                     win.location.href = blobUrl;
@@ -1359,7 +1437,6 @@
 
         function getRelevantMaterialsContext(queryText) {
             const q = (queryText || '').toLowerCase().trim();
-            // نقسم السؤال إلى كلمات مفتاحية (بدلاً من مطابقة الجملة كاملة التي نادراً ما توجد في الملزمة)
             const words = Array.from(new Set(
                 q.split(/[\s،,.؟?!:;()\[\]"'\-_/]+/)
                  .map(w => w.replace(/^ال/, ''))
@@ -1459,7 +1536,7 @@
                     </div>
                 `;
             }
-            if (myRender !== renderSeq) return; // تم بدء عرض أحدث، نتجاهل هذا
+            if (myRender !== renderSeq) return;
             select.innerHTML = optionsHtml;
             if (prevSelected && db.some(s => String(s.id) === prevSelected)) select.value = prevSelected;
             container.innerHTML = fullHtml;
@@ -1816,7 +1893,6 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
         }
 
         function initApp() {
-            // القفل أولاً وبشكل فوري كي لا يظهر المحتوى قبل تحميل المكتبات والخطوط
             checkPinLock();
             applyTheme(safeGetItem('theme') || 'dark');
             renderTasks();
@@ -1830,13 +1906,13 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             if (savedKey) {
                 document.getElementById('geminiApiKeyInput').value = savedKey;
             }
+            updateGeminiBannerVisibility();
 
             (async () => {
                 try {
                     await openDatabase();
                     await migrateLegacyLocalStorageToIDB();
                     await refreshSubjectsFromIDB();
-                    // طلب تخزين دائم كي لا يحذف المتصفح الملازم والتسجيلات عند ضغط المساحة
                     if (navigator.storage && navigator.storage.persist) {
                         navigator.storage.persist().catch(() => {});
                     }
