@@ -81,7 +81,7 @@
             margin: 0 auto;
         }
 
-        /* شريط التنبيه العلوي لتفعيل مفتاح Gemini */
+        /* شريط التنبيه العلوي لتفعيل Gemini PIN */
         .top-notice-banner {
             display: none;
             align-items: center;
@@ -1187,19 +1187,115 @@
             await refreshSubjectsFromIDB();
         }
 
-        async function extractTextFromPdfFile(file) {
+        // تجميع الأسطر وترتيب النصوص العربية واللغوية داخل صفحة PDF
+        function buildOrderedPageText(items) {
+            if (!Array.isArray(items) || items.length === 0) return '';
+
+            const positioned = items
+                .filter(item => item && typeof item.str === 'string' && item.str.trim() !== '')
+                .map(item => {
+                    const tx = item.transform || [1, 0, 0, 1, 0, 0];
+                    return {
+                        str: item.str,
+                        x: tx[4] || 0,
+                        y: tx[5] || 0,
+                        width: item.width || 0,
+                        height: Math.abs(tx[3]) || item.height || 12
+                    };
+                });
+
+            if (positioned.length === 0) return '';
+
+            positioned.sort((a, b) => {
+                const yDiff = b.y - a.y;
+                if (Math.abs(yDiff) > Math.max(a.height, b.height) * 0.5) {
+                    return yDiff;
+                }
+                return b.x - a.x;
+            });
+
+            const lines = [];
+            let currentLine = [positioned[0]];
+
+            for (let i = 1; i < positioned.length; i++) {
+                const prev = positioned[i - 1];
+                const curr = positioned[i];
+                const sameLine = Math.abs(curr.y - prev.y) <= Math.max(prev.height, curr.height) * 0.55;
+
+                if (sameLine) {
+                    currentLine.push(curr);
+                } else {
+                    lines.push(currentLine);
+                    currentLine = [curr];
+                }
+            }
+            if (currentLine.length > 0) lines.push(currentLine);
+
+            return lines.map(line => {
+                const lineJoined = line.map(it => it.str).join(' ');
+                const arabicCount = (lineJoined.match(/[\u0600-\u06FF]/g) || []).length;
+                const latinCount = (lineJoined.match(/[A-Za-z]/g) || []).length;
+                const isRtlLine = arabicCount >= latinCount;
+
+                line.sort((a, b) => isRtlLine ? (b.x - a.x) : (a.x - b.x));
+
+                let text = '';
+                for (let i = 0; i < line.length; i++) {
+                    const seg = line[i];
+                    if (i === 0) {
+                        text = seg.str.trim();
+                        continue;
+                    }
+                    const prevSeg = line[i - 1];
+                    const gap = isRtlLine
+                        ? (prevSeg.x - (seg.x + seg.width))
+                        : (seg.x - (prevSeg.x + prevSeg.width));
+
+                    const needsSpace = gap > 2 || (!text.endsWith(' ') && !seg.str.startsWith(' ') && gap > -1);
+                    text += (needsSpace ? ' ' : '') + seg.str.trim();
+                }
+                return text.replace(/\s{2,}/g, ' ').trim();
+            })
+            .filter(Boolean)
+            .join('\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+        }
+
+        async function extractTextFromPdfFile(file, onProgress = null) {
             if (!window.pdfjsLib) return '';
             const arrayBuffer = await file.arrayBuffer();
-            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-            let fullText = '';
-            const maxPages = Math.min(pdf.numPages, 30);
+            const loadingTask = pdfjsLib.getDocument({
+                data: arrayBuffer,
+                useSystemFonts: true
+            });
+            const pdf = await loadingTask.promise;
+            const totalPages = pdf.numPages;
+            const maxPages = Math.min(totalPages, 150);
+            const pagesText = [];
+
             for (let i = 1; i <= maxPages; i++) {
+                if (typeof onProgress === 'function') {
+                    onProgress(i, maxPages, totalPages);
+                }
                 const page = await pdf.getPage(i);
-                const textContent = await page.getTextContent();
-                const pageText = textContent.items.map(item => item.str).join(' ');
-                fullText += `\n--- صفحة ${i} ---\n${pageText}`;
+                const textContent = await page.getTextContent({ includeMarkedContent: true });
+                const orderedPage = buildOrderedPageText(textContent.items);
+                if (orderedPage) {
+                    pagesText.push(`--- صفحة ${i} ---\n${orderedPage}`);
+                }
+                if (typeof page.cleanup === 'function') page.cleanup();
+
+                if (i % 10 === 0) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
             }
-            return fullText.trim().slice(0, 20000);
+
+            const note = totalPages > maxPages
+                ? `\n\n[ملاحظة: تم استخراج أول ${maxPages} صفحة من أصل ${totalPages} صفحة]`
+                : '';
+
+            return (pagesText.join('\n\n') + note).trim().slice(0, 60000);
         }
 
         async function handlePdfSelection(event) {
@@ -1220,7 +1316,10 @@
             statusEl.style.color = 'var(--text-secondary)';
 
             try {
-                const text = await extractTextFromPdfFile(file);
+                const text = await extractTextFromPdfFile(file, (current, maxPages, totalPages) => {
+                    if (mySeq !== pdfSelectionSeq) return;
+                    statusEl.innerText = `⏳ جاري استخراج النص... صفحة ${current} من ${maxPages}${totalPages > maxPages ? ` (إجمالي ${totalPages})` : ''}`;
+                });
                 if (mySeq !== pdfSelectionSeq) return;
                 extractedPdfText = text;
                 if (extractedPdfText.length > 0) {
@@ -1435,6 +1534,16 @@
             }
         }
 
+        function sampleLongText(text, maxChars = 3000) {
+            if (!text || text.length <= maxChars) return text;
+            const partSize = Math.floor(maxChars / 3);
+            const startPart = text.slice(0, partSize);
+            const midStart = Math.max(0, Math.floor(text.length / 2) - Math.floor(partSize / 2));
+            const midPart = text.slice(midStart, midStart + partSize);
+            const endPart = text.slice(-partSize);
+            return `${startPart}\n\n[... منتصف الملزمة ...]\n\n${midPart}\n\n[... نهاية الملزمة ...]\n\n${endPart}`;
+        }
+
         function getRelevantMaterialsContext(queryText) {
             const q = (queryText || '').toLowerCase().trim();
             const words = Array.from(new Set(
@@ -1459,16 +1568,18 @@
                         if (idx !== -1) { score += 1; if (firstHit === -1) firstHit = idx; }
                     });
                     if (score > 0) {
-                        const from = firstHit > 500 ? firstHit - 500 : 0;
+                        const excerpt = firstHit > -1
+                            ? lec.pdfText.slice(Math.max(0, firstHit - 700), Math.min(lec.pdfText.length, firstHit + 1800))
+                            : sampleLongText(lec.pdfText, 2600);
                         scored.push({
                             score,
-                            snippet: `[مادة: ${sub.name} | محاضرة: ${lec.title} | ملف: ${lec.pdfName || 'PDF'}]\n${lec.pdfText.slice(from, from + 2500)}`
+                            snippet: `[مادة: ${sub.name} | محاضرة: ${lec.title} | ملف: ${lec.pdfName || 'PDF'}]\n${excerpt}`
                         });
                     }
                 });
             });
             scored.sort((a, b) => b.score - a.score);
-            return scored.slice(0, 3).map(x => x.snippet).join('\n\n');
+            return scored.slice(0, 3).map(x => x.snippet).join('\n\n').slice(0, 7500);
         }
 
         async function renderSubjects() {
