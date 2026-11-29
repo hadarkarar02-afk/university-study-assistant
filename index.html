@@ -752,7 +752,6 @@
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
 
-        // دالة تعقيم النصوص لمنع هجمات XSS
         function escapeHtml(str) {
             return String(str ?? '')
                 .replace(/&/g, '&amp;')
@@ -762,7 +761,6 @@
                 .replace(/'/g, '&#39;');
         }
 
-        // توليد معرف فريد آمن
         function generateUniqueId() {
             if (window.crypto && typeof window.crypto.randomUUID === 'function') {
                 return window.crypto.randomUUID();
@@ -770,7 +768,6 @@
             return `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
         }
 
-        // وصول آمن لـ localStorage
         function safeGetItem(key) {
             try { return window.localStorage.getItem(key); } catch (e) { return null; }
         }
@@ -1187,7 +1184,6 @@
             await refreshSubjectsFromIDB();
         }
 
-        // تجميع الأسطر وترتيب النصوص العربية واللغوية داخل صفحة PDF
         function buildOrderedPageText(items) {
             if (!Array.isArray(items) || items.length === 0) return '';
 
@@ -1544,42 +1540,110 @@
             return `${startPart}\n\n[... منتصف الملزمة ...]\n\n${midPart}\n\n[... نهاية الملزمة ...]\n\n${endPart}`;
         }
 
+        function normalizeArabicForMatch(str) {
+            return String(str || '')
+                .toLowerCase()
+                .replace(/[أإآا]/g, 'ا')
+                .replace(/ى/g, 'ي')
+                .replace(/ة/g, 'ه')
+                .replace(/[\u064B-\u065F]/g, '');
+        }
+
+        function getAllMaterialsOverview() {
+            const items = [];
+            db.forEach(sub => {
+                const lecs = (sub.lectures || []).map(lec => {
+                    const chars = (lec.pdfText || '').length;
+                    return `${lec.title || 'محاضرة'} (${lec.pdfName || 'بدون PDF'}${chars ? `, ${chars} حرف` : ', بدون نص مستخرج'})`;
+                });
+                items.push(`- مادة "${sub.name}": ${lecs.length ? lecs.join(' | ') : 'لا توجد محاضرات'}`);
+            });
+            return items.join('\n');
+        }
+
         function getRelevantMaterialsContext(queryText) {
-            const q = (queryText || '').toLowerCase().trim();
+            const rawQ = (queryText || '').trim();
+            const q = normalizeArabicForMatch(rawQ);
             const words = Array.from(new Set(
                 q.split(/[\s،,.؟?!:;()\[\]"'\-_/]+/)
                  .map(w => w.replace(/^ال/, ''))
-                 .filter(w => w.length >= 3)
+                 .filter(w => w.length >= 2)
             ));
-            const scored = [];
+
+            const allLectures = [];
             db.forEach(sub => {
                 (sub.lectures || []).forEach(lec => {
-                    if (!lec.pdfText) return;
-                    const name = String(sub.name || '').toLowerCase();
-                    const title = String(lec.title || '').toLowerCase();
-                    const text = lec.pdfText.toLowerCase();
-                    let score = q ? 0 : 1;
-                    let firstHit = -1;
-                    if (q && (name.includes(q) || title.includes(q))) score += 100;
-                    if (q && text.includes(q)) { score += 50; firstHit = text.indexOf(q); }
-                    words.forEach(w => {
-                        if (name.includes(w) || title.includes(w)) score += 5;
-                        const idx = text.indexOf(w);
-                        if (idx !== -1) { score += 1; if (firstHit === -1) firstHit = idx; }
-                    });
-                    if (score > 0) {
-                        const excerpt = firstHit > -1
-                            ? lec.pdfText.slice(Math.max(0, firstHit - 700), Math.min(lec.pdfText.length, firstHit + 1800))
-                            : sampleLongText(lec.pdfText, 2600);
-                        scored.push({
-                            score,
-                            snippet: `[مادة: ${sub.name} | محاضرة: ${lec.title} | ملف: ${lec.pdfName || 'PDF'}]\n${excerpt}`
-                        });
+                    if (lec.pdfText && lec.pdfText.trim().length > 0) {
+                        allLectures.push({ sub, lec });
                     }
                 });
             });
+
+            if (allLectures.length === 0) {
+                return '';
+            }
+
+            const scored = allLectures.map(({ sub, lec }) => {
+                const normName = normalizeArabicForMatch(sub.name);
+                const normTitle = normalizeArabicForMatch(lec.title);
+                const normPdf = normalizeArabicForMatch(lec.pdfName);
+                const normText = normalizeArabicForMatch(lec.pdfText);
+
+                let score = 0;
+                let firstHit = -1;
+
+                if (q && (normName.includes(q) || normTitle.includes(q) || normPdf.includes(q))) {
+                    score += 120;
+                }
+                if (q && normText.includes(q)) {
+                    score += 70;
+                    firstHit = normText.indexOf(q);
+                }
+
+                words.forEach(w => {
+                    if (normName.includes(w)) score += 18;
+                    if (normTitle.includes(w) || normPdf.includes(w)) score += 14;
+                    const idx = normText.indexOf(w);
+                    if (idx !== -1) {
+                        score += 4;
+                        if (firstHit === -1) firstHit = idx;
+                    }
+                });
+
+                return { sub, lec, score, firstHit };
+            });
+
             scored.sort((a, b) => b.score - a.score);
-            return scored.slice(0, 3).map(x => x.snippet).join('\n\n').slice(0, 7500);
+            const matched = scored.filter(item => item.score > 0);
+            const chosen = matched.length > 0 ? matched.slice(0, 3) : scored.slice(0, 2);
+
+            const perLectureBudget = chosen.length === 1 ? 6500 : chosen.length === 2 ? 4200 : 3000;
+
+            return chosen.map(({ sub, lec, firstHit }) => {
+                const fullText = lec.pdfText.trim();
+                let excerpt = '';
+                if (fullText.length <= perLectureBudget) {
+                    excerpt = fullText;
+                } else if (firstHit > -1) {
+                    const start = Math.max(0, firstHit - Math.floor(perLectureBudget * 0.25));
+                    excerpt = fullText.slice(start, start + perLectureBudget);
+                } else {
+                    excerpt = sampleLongText(fullText, perLectureBudget);
+                }
+                return `=== [المصدر: مادة "${sub.name}" | محاضرة "${lec.title}" | ملف "${lec.pdfName || 'PDF'}"] ===\n${excerpt}`;
+            }).join('\n\n').slice(0, 12000);
+        }
+
+        function buildStrictMaterialsSystemPrompt(baseRole) {
+            const overview = getAllMaterialsOverview();
+            return `${baseRole}
+
+قواعد صارمة جداً للمصادر:
+1. مصدر معلوماتك الأساسي والوحيد هو "الملازم والمحاضرات المرفوعة في خانة المواد" المرفقة في السياق أدناه.
+2. لا تعتمد على معلوماتك العامة الخارجية إذا كانت المعلومة موجودة أو غير موجودة في الملازم؛ التزم بدقة بما ورد في الملازم.
+3. في بداية أو نهاية إجابتك، اذكر بوضوح اسم المادة واسم المحاضرة أو اسم الملزمة اللي أخذت منها المعلومة (مثلاً: المصدر: مادة ... - محاضرة ...).
+4. إذا سأل الطالب عن شيء غير مذكور إطلاقاً في الملازم المرفوعة، قل له بصراحة: "هذا الموضوع غير مذكور في الملازم المرفوعة في خانة المواد حالياً"، ولا تخترع معلومات من خارج الملزمة.
+${overview ? `\nفهرس المواد والمحاضرات المضافة حالياً:\n${overview}` : '\nلا توجد ملازم نصية مرفوعة في خانة المواد حالياً.'}`;
         }
 
         async function renderSubjects() {
@@ -1653,13 +1717,28 @@
             container.innerHTML = fullHtml;
         }
 
-        // --- 5. الاتصال الفعلي بـ Gemini API ---
-        async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
-            const apiKey = getGeminiKey();
-            if (!apiKey) {
-                throw new Error('NO_API_KEY');
-            }
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`;
+        // --- 5. الاتصال الفعلي بـ Gemini API مع إعادة محاولة ونماذج احتياطية وبث مباشر ---
+        const GEMINI_MODELS = [
+            'gemini-3.8-flash',
+            'gemini-2.5-flash',
+            'gemini-2.5-flash-lite'
+        ];
+
+        function isTransientDemandError(status, message = '') {
+            return (
+                status === 503 ||
+                status === 429 ||
+                status === 500 ||
+                /high demand|overloaded|temporarily|rate limit|unavailable|resource_exhausted/i.test(message)
+            );
+        }
+
+        function sleepMs(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        async function requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey) {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
             const body = {
                 contents: [{ role: 'user', parts: [{ text: promptText }] }]
             };
@@ -1678,7 +1757,11 @@
 
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({}));
-                throw new Error(errData.error?.message || `HTTP ${res.status}`);
+                const msg = errData.error?.message || `HTTP ${res.status}`;
+                const err = new Error(msg);
+                err.status = res.status;
+                err.transient = isTransientDemandError(res.status, msg);
+                throw err;
             }
 
             const data = await res.json();
@@ -1686,9 +1769,127 @@
             const text = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim();
             if (!text) {
                 const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
-                throw new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
+                const err = new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
+                err.transient = true;
+                throw err;
             }
             return text;
+        }
+
+        async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
+            const apiKey = getGeminiKey();
+            if (!apiKey) {
+                throw new Error('NO_API_KEY');
+            }
+
+            let lastError = null;
+
+            for (const model of GEMINI_MODELS) {
+                for (let attempt = 1; attempt <= 2; attempt++) {
+                    try {
+                        return await requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey);
+                    } catch (err) {
+                        lastError = err;
+                        if (err.status === 400 || err.status === 401 || err.status === 403) {
+                            throw err;
+                        }
+                        if (!err.transient) {
+                            break;
+                        }
+                        if (attempt < 2) {
+                            await sleepMs(600 * attempt);
+                        }
+                    }
+                }
+            }
+
+            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
+        }
+
+        async function streamGeminiAPI(promptText, systemInstruction = '', onChunk = null) {
+            const apiKey = getGeminiKey();
+            if (!apiKey) {
+                throw new Error('NO_API_KEY');
+            }
+
+            let lastError = null;
+
+            for (const model of GEMINI_MODELS) {
+                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+                const body = {
+                    contents: [{ role: 'user', parts: [{ text: promptText }] }]
+                };
+                if (systemInstruction) {
+                    body.systemInstruction = { parts: [{ text: systemInstruction }] };
+                }
+
+                try {
+                    const res = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                        body: JSON.stringify(body)
+                    });
+
+                    if (!res.ok) {
+                        const errData = await res.json().catch(() => ({}));
+                        const msg = errData.error?.message || `HTTP ${res.status}`;
+                        const err = new Error(msg);
+                        err.status = res.status;
+                        err.transient = isTransientDemandError(res.status, msg);
+                        lastError = err;
+                        if (res.status === 400 || res.status === 401 || res.status === 403) throw err;
+                        if (err.transient) continue;
+                        break;
+                    }
+
+                    if (!res.body || typeof res.body.getReader !== 'function') {
+                        const fullText = await callGeminiAPI(promptText, systemInstruction, false);
+                        if (typeof onChunk === 'function') onChunk(fullText);
+                        return fullText;
+                    }
+
+                    const reader = res.body.getReader();
+                    const decoder = new TextDecoder();
+                    let buffer = '';
+                    let accumulated = '';
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        buffer += decoder.decode(value, { stream: true });
+                        const lines = buffer.split('\n');
+                        buffer = lines.pop() || '';
+
+                        for (const line of lines) {
+                            const trimmed = line.trim();
+                            if (!trimmed.startsWith('data:')) continue;
+                            const jsonStr = trimmed.slice(5).trim();
+                            if (!jsonStr || jsonStr === '[DONE]') continue;
+                            try {
+                                const parsed = JSON.parse(jsonStr);
+                                const parts = parsed.candidates?.[0]?.content?.parts || [];
+                                const delta = parts
+                                    .filter(p => typeof p.text === 'string' && !p.thought)
+                                    .map(p => p.text)
+                                    .join('');
+                                if (delta) {
+                                    accumulated += delta;
+                                    if (typeof onChunk === 'function') onChunk(accumulated);
+                                }
+                            } catch (_) {}
+                        }
+                    }
+
+                    const finalText = accumulated.trim();
+                    if (finalText) return finalText;
+                    throw new Error('لم يقم Gemini بإرجاع نص.');
+                } catch (err) {
+                    lastError = err;
+                    if (err.status === 400 || err.status === 401 || err.status === 403) throw err;
+                }
+            }
+
+            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
         }
 
         function parseJsonSafe(rawText) {
@@ -1721,20 +1922,34 @@
             btn.innerText = '⏳ جاري توليد الأسئلة بـ Gemini...';
 
             const context = getRelevantMaterialsContext(topic);
-            const prompt = `أنشئ 3 أسئلة اختيار من متعدد باللغة العربية حول الموضوع: "${topic}".
-${context ? `استعن بمحتوى المحاضرات التالي إذا كان مرتبطاً:\n${context}\n` : ''}
+            if (!context) {
+                alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini الأسئلة من ملازمك.');
+                btn.disabled = false;
+                btn.innerText = '✨ توليد أسئلة الامتحان بـ Gemini';
+                return;
+            }
+            const prompt = `أنشئ 3 أسئلة اختيار من متعدد باللغة العربية اعتماداً حصراً على الملازم المرفقة حول: "${topic}".
+اذكر في حقل explanation اسم المادة والمحاضرة/الملزمة التي أخذ منها السؤال.
+
+الملازم المرفقة:
+${context}
+
 أعد النتيجة بصيغة JSON فقط كمصفوفة من 3 كائنات بهذا الشكل الدقيق:
 [
   {
     "question": "نص السؤال",
     "options": ["خيار 1", "خيار 2", "خيار 3", "خيار 4"],
     "correctIndex": 0,
-    "explanation": "سبب مختصر للإجابة الصحيحة"
+    "explanation": "سبب مختصر للإجابة الصحيحة + المصدر (المادة / المحاضرة)"
   }
 ]`;
 
             try {
-                const raw = await callGeminiAPI(prompt, 'أنت أستاذ جامعي ومصمم اختبارات دقيق. أعد JSON صالحاً فقط.', true);
+                const raw = await callGeminiAPI(
+                    prompt,
+                    buildStrictMaterialsSystemPrompt('أنت أستاذ جامعي ومصمم اختبارات يعتمد حصراً على ملازم الطالب المرفوعة. أعد JSON صالحاً فقط.'),
+                    true
+                );
                 const parsed = parseJsonSafe(raw);
                 const valid = Array.isArray(parsed)
                     ? parsed.filter(x => x && typeof x.question === 'string' && Array.isArray(x.options) && x.options.length >= 2)
@@ -1812,15 +2027,29 @@ ${context ? `استعن بمحتوى المحاضرات التالي إذا كا
             btn.innerText = '⏳ جاري توليد البطاقات...';
 
             const context = getRelevantMaterialsContext(topic);
-            const prompt = `أنشئ 5 بطاقات فلاش كارد (Flashcards) دراسية باللغة العربية حول: "${topic}".
-${context ? `استعن بمحتوى المحاضرات التالي:\n${context}\n` : ''}
+            if (!context) {
+                alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini البطاقات من ملازمك.');
+                btn.disabled = false;
+                btn.innerText = '🔄 توليد بطاقات جديدة بـ Gemini';
+                return;
+            }
+            const prompt = `أنشئ 5 بطاقات فلاش كارد (Flashcards) دراسية باللغة العربية اعتماداً حصراً على الملازم المرفقة حول: "${topic}".
+اجعل الوجه الخلفي (a) يشرح المعلومة من الملزمة ويذكر في نهايته اسم المادة والمحاضرة.
+
+الملازم المرفقة:
+${context}
+
 أعد النتيجة بصيغة JSON فقط كمصفوفة من 5 كائنات بهذا الشكل:
 [
-  { "q": "سؤال أو مفهوم في الوجه الأمامي", "a": "شرح واضح ومختصر في الوجه الخلفي" }
+  { "q": "سؤال أو مفهوم في الوجه الأمامي", "a": "شرح واضح ومختصر من الملزمة (المصدر: المادة / المحاضرة)" }
 ]`;
 
             try {
-                const raw = await callGeminiAPI(prompt, 'أنت مساعد دراسي جامعي. أعد JSON صالحاً فقط.', true);
+                const raw = await callGeminiAPI(
+                    prompt,
+                    buildStrictMaterialsSystemPrompt('أنت مساعد دراسي جامعي يعتمد حصراً على ملازم الطالب المرفوعة. أعد JSON صالحاً فقط.'),
+                    true
+                );
                 const parsed = parseJsonSafe(raw);
                 const validCards = Array.isArray(parsed)
                     ? parsed.filter(c => c && typeof c.q === 'string' && typeof c.a === 'string')
@@ -1890,25 +2119,32 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
             input.value = '';
             container.scrollTop = container.scrollHeight;
 
-            const loadingDiv = document.createElement('div');
-            loadingDiv.className = 'chat-msg bot-msg';
-            loadingDiv.innerText = '⏳ جاري التفكير مع Gemini...';
-            container.appendChild(loadingDiv);
+            const botDiv = document.createElement('div');
+            botDiv.className = 'chat-msg bot-msg';
+            botDiv.innerText = '⏳ جاري التفكير مع Gemini...';
+            container.appendChild(botDiv);
             container.scrollTop = container.scrollHeight;
             sendBtn.disabled = true;
 
             try {
                 const context = getRelevantMaterialsContext(text);
-                const prompt = `${context ? `معلومات من محاضرات الطالب:\n${context}\n\n` : ''}سؤال الطالب: ${text}`;
-                const reply = await callGeminiAPI(
+                if (!context) {
+                    botDiv.innerText = 'ماكو ملازم نصية مرفوعة في خانة (📂 المواد) لحد هسه! ارفع ملف PDF للمادة حتى أجاوبك من ملازمك مباشرة.';
+                    return;
+                }
+                const prompt = `الملازم المرفوعة في خانة المواد:\n${context}\n\nسؤال الطالب: ${text}\nأجب اعتماداً على الملازم أعلاه فقط، واذكر اسم المادة والمحاضرة/الملزمة كمصدر.`;
+                await streamGeminiAPI(
                     prompt,
-                    'أنت مساعد جامعي ذكي يتحدث بلهجة شبابية ودودة وواضحة بالعربية، تشرح المفاهيم الصعبة ببساطة وتنظيم.'
+                    buildStrictMaterialsSystemPrompt('أنت مساعد جامعي ذكي يتحدث بلهجة شبابية ودودة وواضحة بالعربية، ويشرح من ملازم الطالب المرفوعة فقط.'),
+                    (partialText) => {
+                        botDiv.innerText = partialText;
+                        container.scrollTop = container.scrollHeight;
+                    }
                 );
-                loadingDiv.innerText = reply;
             } catch (err) {
-                loadingDiv.innerText = err.message === 'NO_API_KEY'
+                botDiv.innerText = err.message === 'NO_API_KEY'
                     ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
-                    : 'عذراً، حدث خطأ في الاتصال بـ Gemini: ' + err.message;
+                    : 'عذراً، السيرفرات مضغوطة حالياً أو حدث خطأ: ' + err.message;
             } finally {
                 sendBtn.disabled = false;
                 container.scrollTop = container.scrollHeight;
@@ -2043,3 +2279,4 @@ ${context ? `استعن بمحتوى المحاضرات التالي:\n${context
     </script>
 </body>
 </html>
+```[cite: 3, 4]
