@@ -1659,7 +1659,7 @@
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`;
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent`;
             const body = {
                 contents: [{ role: 'user', parts: [{ text: promptText }] }]
             };
