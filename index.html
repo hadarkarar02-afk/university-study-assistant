@@ -4,81 +4,122 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>المساعد الجامعي</title>
+    <meta name="theme-color" content="#0D121C">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('theme');
+                if (t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+                var h = document.documentElement;
+                h.classList.remove('dark', 'light'); h.classList.add(t);
+            } catch (e) {}
+        })();
+    </script>
 
     <!-- Google AdSense Verification & Ads Script -->
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6542300862659063"
      crossorigin="anonymous"></script>
 
-    <!-- استدعاء خطوط عصرية فاخرة -->
+    <!-- خطوط Academic Pro: Amiri للعناوين + IBM Plex Sans Arabic للنص -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 
     <!-- مكتبة PDF.js لاستخراج نصوص ملفات PDF -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     
     <style>
+        /* ===================================================
+           Academic Pro — وضع نهاري (ورق عاجي + حبر كحلي) / ليلي (حبر داكن + ذهبي)
+           =================================================== */
         :root {
-            --bg-primary: #0A0D14;
-            --bg-secondary: #121824;
-            --bg-card: rgba(22, 30, 46, 0.75);
-            --bg-card-hover: rgba(30, 41, 64, 0.85);
-            --text-primary: #F8FAFC;
-            --text-secondary: #94A3B8;
-            --accent: #8B5CF6;
-            --accent-gradient: linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%);
-            --accent-glow: rgba(139, 92, 246, 0.35);
-            --accent-hover: #7C3AED;
-            --border: rgba(255, 255, 255, 0.08);
-            --border-highlight: rgba(139, 92, 246, 0.3);
-            --shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.6);
-            --shadow-glow: 0 0 25px rgba(139, 92, 246, 0.15);
-            --input-bg: rgba(15, 21, 33, 0.8);
-            --radius-lg: 20px;
-            --radius-md: 14px;
-            --radius-sm: 10px;
+            color-scheme: dark;
+            --bg-primary: #0D121C;
+            --bg-secondary: #141B29;
+            --bg-card: #161E2E;
+            --bg-card-hover: #1B2538;
+            --text-primary: #E9EDF5;
+            --text-secondary: #98A4B8;
+            --accent: #8AB0FF;
+            --accent-hover: #A9C6FF;
+            --accent-contrast: #0B1220;
+            --accent-soft: rgba(138, 176, 255, 0.12);
+            --accent-glow: rgba(138, 176, 255, 0.25);
+            --gold: #D8B25E;
+            --border: rgba(255, 255, 255, 0.09);
+            --border-strong: rgba(255, 255, 255, 0.18);
+            --border-highlight: rgba(138, 176, 255, 0.45);
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+            --input-bg: #0F1623;
+            --overlay: rgba(6, 9, 15, 0.88);
+            --ok: #4ADE9A;
+            --ok-soft: rgba(74, 222, 154, 0.12);
+            --warn: #F2B94B;
+            --err: #F87171;
+            --err-bg: #B42318;
+            --ok-bg: #12805C;
+            --radius-lg: 12px;
+            --radius-md: 10px;
+            --radius-sm: 8px;
+            --font-body: 'IBM Plex Sans Arabic', 'Cairo', -apple-system, 'Segoe UI', sans-serif;
+            --font-head: 'Amiri', 'Noto Naskh Arabic', 'Times New Roman', serif;
         }
 
         html.light {
-            --bg-primary: #F1F5F9;
-            --bg-secondary: #E2E8F0;
-            --bg-card: rgba(255, 255, 255, 0.85);
-            --bg-card-hover: rgba(255, 255, 255, 0.98);
-            --text-primary: #0F172A;
-            --text-secondary: #64748B;
-            --accent: #7C3AED;
-            --accent-gradient: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%);
-            --accent-glow: rgba(124, 58, 237, 0.25);
-            --accent-hover: #6D28D9;
-            --border: rgba(0, 0, 0, 0.08);
-            --border-highlight: rgba(124, 58, 237, 0.3);
-            --shadow: 0 15px 35px -10px rgba(124, 58, 237, 0.12);
-            --shadow-glow: 0 0 20px rgba(124, 58, 237, 0.1);
-            --input-bg: rgba(248, 250, 252, 0.9);
+            color-scheme: light;
+            --bg-primary: #F6F3EC;
+            --bg-secondary: #ECE7DB;
+            --bg-card: #FFFFFF;
+            --bg-card-hover: #FBF9F4;
+            --text-primary: #16202E;
+            --text-secondary: #5B6577;
+            --accent: #1F3A6E;
+            --accent-hover: #162C57;
+            --accent-contrast: #FFFFFF;
+            --accent-soft: rgba(31, 58, 110, 0.07);
+            --accent-glow: rgba(31, 58, 110, 0.18);
+            --gold: #A87A1E;
+            --border: rgba(22, 32, 46, 0.12);
+            --border-strong: rgba(22, 32, 46, 0.25);
+            --border-highlight: rgba(31, 58, 110, 0.5);
+            --shadow: 0 1px 2px rgba(22, 32, 46, 0.06), 0 8px 22px -14px rgba(22, 32, 46, 0.25);
+            --input-bg: #FBFAF6;
+            --overlay: rgba(246, 243, 236, 0.92);
+            --ok: #0F7B53;
+            --ok-soft: rgba(15, 123, 83, 0.1);
+            --warn: #9A5B00;
+            --err: #B42318;
+            --err-bg: #B42318;
+            --ok-bg: #0F7B53;
         }
 
-        * { 
-            box-sizing: border-box; 
-            margin: 0; 
-            padding: 0; 
-            font-family: 'Cairo', 'Plus Jakarta Sans', -apple-system, sans-serif; 
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: var(--font-body);
         }
 
-        .card, .btn, .theme-toggle, .tab-btn, input, select, textarea, header, .nav-tabs, .flashcard, .quiz-option {
-            transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease, transform 0.25s ease;
+        html { -webkit-text-size-adjust: 100%; }
+
+        .card, .btn, .theme-switch, .theme-switch button, .tab-btn, input, select, textarea, header, .nav-tabs, .flashcard, .quiz-option {
+            transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, color 0.2s ease, transform 0.2s ease;
         }
 
-        body { 
-            background: var(--bg-primary); 
-            background-image: 
-                radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.12) 0px, transparent 50%),
-                radial-gradient(at 100% 100%, rgba(99, 102, 241, 0.1) 0px, transparent 50%);
-            background-attachment: fixed;
-            color: var(--text-primary); 
-            padding: 24px; 
+        body {
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            padding: 28px 24px 48px;
             min-height: 100vh;
-            max-width: 1400px;
+            max-width: 1240px;
             margin: 0 auto;
+            line-height: 1.65;
+            transition: background-color 0.25s ease, color 0.25s ease;
+        }
+
+        :focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
         }
 
         /* شريط التنبيه العلوي لتفعيل Gemini PIN */
@@ -88,148 +129,148 @@
             justify-content: center;
             flex-wrap: wrap;
             gap: 6px;
-            padding: 12px 18px;
+            padding: 11px 18px;
             margin-bottom: 18px;
             border-radius: var(--radius-md);
-            background: rgba(139, 92, 246, 0.14);
+            background: var(--accent-soft);
             border: 1px solid var(--border-highlight);
-            box-shadow: var(--shadow-glow);
             color: var(--text-primary);
-            font-size: 0.95rem;
-            font-weight: 700;
+            font-size: 0.92rem;
+            font-weight: 600;
             text-align: center;
-            backdrop-filter: blur(10px);
         }
 
-        .top-notice-banner.show {
-            display: flex;
-        }
+        .top-notice-banner.show { display: flex; }
 
         .gemini-pin-link {
-            color: #F59E0B;
+            color: var(--warn);
             text-decoration: underline;
+            text-underline-offset: 3px;
             cursor: pointer;
-            font-weight: 800;
+            font-weight: 700;
             background: none;
             border: none;
             font-size: inherit;
             padding: 0 3px;
-            transition: color 0.2s ease, transform 0.2s ease;
         }
 
-        .gemini-pin-link:hover {
-            color: #FBBF24;
-        }
-
-        html.light .gemini-pin-link {
-            color: #D97706;
-        }
-
-        html.light .gemini-pin-link:hover {
-            color: #B45309;
-        }
+        .gemini-pin-link:hover { filter: brightness(1.15); }
 
         @media print {
-            .top-notice-banner { display: none !important; }
+            .top-notice-banner, .theme-switch, .nav-tabs { display: none !important; }
+            body { background: #fff; color: #000; }
         }
 
         #pinModal {
             position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(10, 13, 20, 0.92);
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
+            background: var(--overlay);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
             display: none; justify-content: center; align-items: center; z-index: 2000;
         }
-        
+
         .modal-content {
-            background: var(--bg-card); 
-            padding: 40px 30px; 
-            border-radius: var(--radius-lg); 
-            text-align: center; 
-            width: 90%; 
-            max-width: 420px;
-            box-shadow: var(--shadow), var(--shadow-glow); 
-            border: 1px solid var(--border-highlight);
-            backdrop-filter: blur(20px);
-            animation: modalFadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            background: var(--bg-card);
+            padding: 38px 30px;
+            border-radius: var(--radius-lg);
+            text-align: center;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: var(--shadow), 0 24px 60px -20px rgba(0, 0, 0, 0.45);
+            border: 1px solid var(--border);
+            border-top: 3px solid var(--gold);
+            animation: modalFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         @keyframes modalFadeIn {
-            from { opacity: 0; transform: scale(0.95) translateY(10px); }
-            to { opacity: 1; transform: scale(1) translateY(0); }
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
         }
 
+        /* ---------- الهيدر ---------- */
         header {
-            display: flex; justify-content: space-between; align-items: center; 
-            padding: 24px 30px;
-            background: var(--bg-card); 
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            border-radius: var(--radius-lg); 
-            margin-bottom: 25px; 
+            display: flex; justify-content: space-between; align-items: center; gap: 16px;
+            padding: 22px 28px;
+            background: var(--bg-card);
+            border-radius: var(--radius-lg);
+            margin-bottom: 20px;
             border: 1px solid var(--border);
+            border-top: 3px solid var(--gold);
             box-shadow: var(--shadow);
             position: relative;
-            overflow: hidden;
-        }
-
-        header::before {
-            content: '';
-            position: absolute;
-            top: 0; right: 0; width: 100%; height: 3px;
-            background: var(--accent-gradient);
         }
 
         header h1 {
-            font-size: 1.6rem;
-            font-weight: 800;
-            background: linear-gradient(135deg, var(--text-primary) 30%, var(--accent) 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            letter-spacing: -0.5px;
+            font-family: var(--font-head);
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1.25;
+            color: var(--text-primary);
+            letter-spacing: 0;
         }
 
-        .theme-toggle { 
-            background: var(--bg-secondary); 
-            color: var(--text-primary); 
-            border: 1px solid var(--border); 
-            padding: 10px 20px; 
-            border-radius: 30px; 
-            cursor: pointer; 
-            font-weight: 600;
-            font-size: 0.95rem;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        header h1::before {
+            content: '';
+            display: inline-block;
+            width: 10px; height: 10px;
+            background: var(--gold);
+            transform: rotate(45deg);
+            margin-inline-end: 12px;
+            vertical-align: middle;
+            position: relative; top: -3px;
         }
 
-        .theme-toggle:hover {
-            border-color: var(--accent);
-            transform: translateY(-2px);
-            box-shadow: 0 6px 16px var(--accent-glow);
-        }
-
-        .nav-tabs { 
-            display: flex; 
-            gap: 10px; 
-            margin-bottom: 30px; 
-            flex-wrap: wrap; 
-            background: rgba(18, 24, 36, 0.4);
-            padding: 8px;
-            border-radius: var(--radius-lg);
+        /* ---------- مبدّل الوضع (ليلي / نهاري) ---------- */
+        .theme-switch {
+            display: inline-flex;
+            padding: 3px;
+            gap: 2px;
+            background: var(--bg-secondary);
             border: 1px solid var(--border);
-            backdrop-filter: blur(10px);
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+
+        .theme-switch button {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 7px 14px;
+            border: none;
+            border-radius: 999px;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .theme-switch button svg { width: 16px; height: 16px; flex-shrink: 0; }
+        .theme-switch button:hover { color: var(--text-primary); }
+
+        .theme-switch button[aria-pressed="true"] {
+            background: var(--accent);
+            color: var(--accent-contrast);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+        }
+
+        /* ---------- التبويبات ---------- */
+        .nav-tabs {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 26px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid var(--border);
         }
 
         .tab-btn {
-            background: transparent; 
-            color: var(--text-secondary); 
-            border: 1px solid transparent;
-            padding: 12px 22px; 
-            border-radius: var(--radius-md); 
-            cursor: pointer; 
-            font-weight: 700; 
+            background: transparent;
+            color: var(--text-secondary);
+            border: none;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -1px;
+            padding: 12px 18px;
+            border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+            cursor: pointer;
+            font-weight: 600;
             font-size: 0.95rem;
             display: flex;
             align-items: center;
@@ -238,71 +279,71 @@
 
         .tab-btn:hover {
             color: var(--text-primary);
-            background: rgba(255, 255, 255, 0.04);
+            background: var(--accent-soft);
         }
 
-        .tab-btn.active { 
-            background: var(--accent-gradient); 
-            color: white; 
-            border-color: transparent;
-            box-shadow: 0 8px 20px var(--accent-glow);
+        .tab-btn.active {
+            color: var(--accent);
+            border-bottom-color: var(--gold);
+            background: var(--accent-soft);
+            font-weight: 700;
         }
 
         .app-section { display: none; }
-        .app-section.active { 
-            display: grid; 
-            grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); 
-            gap: 24px; 
-            animation: sectionFade 0.4s ease-out;
+        .app-section.active {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+            gap: 20px;
+            animation: sectionFade 0.3s ease-out;
         }
 
         @keyframes sectionFade {
-            from { opacity: 0; transform: translateY(8px); }
+            from { opacity: 0; transform: translateY(6px); }
             to { opacity: 1; transform: translateY(0); }
         }
 
+        /* ---------- البطاقات ---------- */
         .card {
-            background: var(--bg-card); 
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
-            padding: 28px; 
-            border-radius: var(--radius-lg); 
+            background: var(--bg-card);
+            padding: 26px;
+            border-radius: var(--radius-lg);
             border: 1px solid var(--border);
-            box-shadow: var(--shadow); 
-            display: flex; 
-            flex-direction: column; 
-            gap: 16px;
+            box-shadow: var(--shadow);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
             position: relative;
         }
 
-        .card:hover {
-            border-color: var(--border-highlight);
-            box-shadow: var(--shadow), 0 0 15px rgba(139, 92, 246, 0.05);
-        }
+        .card:hover { border-color: var(--border-strong); }
 
-        .card h2 { 
-            color: var(--text-primary); 
-            font-size: 1.25rem; 
+        .card h2 {
+            font-family: var(--font-head);
+            color: var(--text-primary);
+            font-size: 1.4rem;
             font-weight: 700;
-            display: flex; 
-            align-items: center; 
-            gap: 10px; 
+            display: flex;
+            align-items: center;
+            gap: 10px;
             border-bottom: 1px solid var(--border);
-            padding-bottom: 14px;
+            padding-bottom: 12px;
             margin-bottom: 4px;
         }
 
+        /* ---------- الحقول ---------- */
         input, select, textarea {
-            width: 100%; 
-            padding: 14px 16px; 
-            border-radius: var(--radius-sm); 
-            border: 1px solid var(--border);
-            background: var(--input-bg); 
-            color: var(--text-primary); 
-            outline: none; 
+            width: 100%;
+            padding: 12px 14px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-strong);
+            background: var(--input-bg);
+            color: var(--text-primary);
+            outline: none;
             font-size: 0.95rem;
             font-weight: 500;
         }
+
+        input::placeholder, textarea::placeholder { color: var(--text-secondary); opacity: 0.8; }
 
         input:focus, select:focus, textarea:focus {
             border-color: var(--accent);
@@ -310,93 +351,93 @@
         }
 
         input[type="file"] {
-            padding: 10px;
+            padding: 9px;
             font-size: 0.85rem;
             cursor: pointer;
         }
 
+        /* ---------- الأزرار ---------- */
         .btn {
-            background: var(--accent-gradient); 
-            color: white; 
-            border: none; 
-            padding: 14px 20px; 
+            background: var(--accent);
+            color: var(--accent-contrast);
+            border: 1px solid transparent;
+            padding: 12px 20px;
             border-radius: var(--radius-sm);
-            cursor: pointer; 
-            font-weight: 700; 
+            cursor: pointer;
+            font-weight: 700;
             font-size: 0.95rem;
-            text-align: center; 
-            box-shadow: 0 6px 16px var(--accent-glow);
+            text-align: center;
             display: inline-flex;
             justify-content: center;
             align-items: center;
             gap: 8px;
         }
 
-        .btn:hover:not(:disabled) { 
-            transform: translateY(-2px);
-            box-shadow: 0 10px 24px var(--accent-glow);
-            filter: brightness(1.1);
+        .btn:hover:not(:disabled) {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 14px -6px var(--accent-glow);
         }
 
-        .btn:disabled {
-            opacity: 0.6;
-            cursor: not-allowed;
-        }
+        .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 
-        .btn-outline { 
-            background: transparent; 
-            border: 1px solid var(--accent); 
-            color: var(--text-primary); 
+        .btn-outline {
+            background: transparent;
+            border: 1px solid var(--border-highlight);
+            color: var(--accent);
             box-shadow: none;
         }
 
-        .btn-outline:hover {
-            background: var(--accent-glow);
+        .btn-outline:hover:not(:disabled) {
+            background: var(--accent-soft);
+            color: var(--accent);
             border-color: var(--accent);
-            box-shadow: 0 4px 12px var(--accent-glow);
+            box-shadow: none;
         }
 
-        .btn-danger { 
-            background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%); 
-            color: white; 
-            padding: 8px 16px; 
-            font-size: 0.85rem; 
+        .btn-danger {
+            background: transparent;
+            color: var(--err);
+            padding: 7px 14px;
+            font-size: 0.85rem;
             font-weight: 600;
-            border-radius: var(--radius-sm); 
-            border: none; 
-            cursor: pointer; 
-            box-shadow: 0 4px 12px rgba(239, 68, 68, 0.25);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--err);
+            cursor: pointer;
         }
 
         .btn-danger:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 6px 16px rgba(239, 68, 68, 0.35);
+            background: var(--err-bg);
+            color: #fff;
+            border-color: var(--err-bg);
         }
 
+        /* ---------- المواد والمحاضرات ---------- */
         .subject-box {
-            background: var(--input-bg); 
-            border: 1px solid var(--border); 
-            border-radius: var(--radius-md); 
-            padding: 20px; 
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 18px;
             margin-top: 14px;
         }
 
         .subject-header {
-            display: flex; justify-content: space-between; align-items: center; 
-            font-weight: 700; 
-            font-size: 1.15rem; 
+            display: flex; justify-content: space-between; align-items: center;
+            font-family: var(--font-head);
+            font-weight: 700;
+            font-size: 1.3rem;
             color: var(--accent);
             padding-bottom: 10px;
             border-bottom: 1px solid var(--border);
         }
 
         .lecture-item {
-            background: var(--bg-card); 
-            border-right: 4px solid var(--accent); 
-            padding: 16px; 
-            margin-top: 12px; 
+            background: var(--bg-card);
+            border-right: 3px solid var(--gold);
+            padding: 14px 16px;
+            margin-top: 12px;
             border-radius: var(--radius-sm);
-            display: flex; flex-direction: column; gap: 10px; 
+            display: flex; flex-direction: column; gap: 10px;
             border-top: 1px solid var(--border);
             border-left: 1px solid var(--border);
             border-bottom: 1px solid var(--border);
@@ -421,132 +462,140 @@
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            background: rgba(16, 185, 129, 0.12);
-            color: #10B981;
-            border: 1px solid rgba(16, 185, 129, 0.3);
-            padding: 4px 10px;
-            border-radius: 20px;
+            background: var(--ok-soft);
+            color: var(--ok);
+            border: 1px solid var(--ok);
+            padding: 3px 10px;
+            border-radius: 999px;
             font-size: 0.78rem;
             font-weight: 700;
         }
 
-        audio { 
-            width: 100%; 
-            height: 40px; 
-            margin-top: 6px; 
+        audio {
+            width: 100%;
+            height: 40px;
+            margin-top: 6px;
             border-radius: 30px;
         }
 
-        html.dark audio {
-            filter: invert(0.9) hue-rotate(180deg);
-        }
+        html.dark audio { filter: invert(0.9) hue-rotate(180deg); }
 
+        /* ---------- الامتحانات ---------- */
         .flashcard {
-            background: var(--input-bg); 
-            border: 2px dashed var(--accent); 
-            padding: 35px 20px; 
+            background: var(--input-bg);
+            border: 1px solid var(--border-strong);
+            border-top: 3px solid var(--gold);
+            padding: 35px 20px;
             border-radius: var(--radius-md);
-            text-align: center; 
-            cursor: pointer; 
-            min-height: 150px; 
+            text-align: center;
+            cursor: pointer;
+            min-height: 160px;
             display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-            font-size: 1.15rem; 
-            font-weight: 700; 
-            color: var(--text-primary); 
+            font-family: var(--font-head);
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--text-primary);
             margin-top: 14px;
-            box-shadow: inset 0 0 15px rgba(0,0,0,0.1);
         }
 
         .flashcard:hover {
             background: var(--bg-card-hover);
-            border-style: solid;
+            border-color: var(--accent);
+            border-top-color: var(--gold);
         }
 
         .quiz-option {
-            background: var(--input-bg); 
-            border: 1px solid var(--border); 
-            padding: 14px; 
+            background: var(--input-bg);
+            border: 1px solid var(--border-strong);
+            padding: 12px 14px;
             border-radius: var(--radius-sm);
-            cursor: pointer; 
-            margin-top: 10px; 
-            text-align: right; 
-            font-weight: 600; 
+            cursor: pointer;
+            margin-top: 10px;
+            text-align: right;
+            font-weight: 600;
             color: var(--text-primary);
         }
 
-        .quiz-option:hover { 
-            border-color: var(--accent); 
-            background: var(--bg-card-hover);
+        .quiz-option:hover {
+            border-color: var(--accent);
+            background: var(--accent-soft);
         }
 
-        .correct { background: linear-gradient(135deg, #10B981 0%, #059669 100%) !important; color: white; border-color: transparent !important; }
-        .wrong { background: linear-gradient(135deg, #EF4444 0%, #DC2626 100%) !important; color: white; border-color: transparent !important; }
+        .correct { background: var(--ok-bg) !important; color: #fff !important; border-color: transparent !important; }
+        .wrong { background: var(--err-bg) !important; color: #fff !important; border-color: transparent !important; }
 
+        /* ---------- المحادثة ---------- */
         .chat-box {
-            background: var(--input-bg); 
-            border: 1px solid var(--border); 
-            border-radius: var(--radius-md); 
-            padding: 20px;
-            height: 320px; 
-            overflow-y: auto; 
-            display: flex; 
-            flex-direction: column; 
-            gap: 12px; 
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 18px;
+            height: 340px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
             margin-top: 10px;
         }
 
-        .chat-msg { 
-            padding: 12px 18px; 
-            border-radius: 16px; 
-            font-size: 0.95rem; 
-            max-width: 80%; 
-            line-height: 1.6; 
+        .chat-msg {
+            padding: 11px 16px;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            max-width: 80%;
+            line-height: 1.7;
             font-weight: 500;
             white-space: pre-wrap;
         }
 
-        .user-msg { 
-            background: var(--accent-gradient); 
-            color: white; 
-            align-self: flex-start; 
-            border-bottom-right-radius: 4px;
-            box-shadow: 0 4px 12px var(--accent-glow);
+        .user-msg {
+            background: var(--accent);
+            color: var(--accent-contrast);
+            align-self: flex-start;
+            border-bottom-right-radius: 3px;
         }
 
-        .bot-msg { 
-            background: var(--bg-card); 
-            color: var(--text-primary); 
-            align-self: flex-end; 
+        .bot-msg {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            align-self: flex-end;
             border: 1px solid var(--border);
-            border-bottom-left-radius: 4px;
+            border-bottom-left-radius: 3px;
         }
 
+        /* ---------- المهام و GPA ---------- */
         .task-item, .gpa-item {
-            background: var(--input-bg); 
-            border: 1px solid var(--border); 
-            padding: 16px; 
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            padding: 14px 16px;
             border-radius: var(--radius-sm);
-            display: flex; justify-content: space-between; align-items: center; 
+            display: flex; justify-content: space-between; align-items: center;
             margin-top: 10px;
         }
 
-        .task-done { text-decoration: line-through; color: var(--text-secondary); opacity: 0.6; }
+        .task-done { text-decoration: line-through; color: var(--text-secondary); opacity: 0.65; }
 
-        html.light .nav-tabs { background: rgba(255, 255, 255, 0.6); }
-        html.light .tab-btn:hover { background: rgba(0, 0, 0, 0.05); }
-
-        @media (max-width: 600px) {
-            body { padding: 12px; }
-            header { padding: 16px; gap: 10px; flex-wrap: wrap; }
-            .card { padding: 20px; }
-            .tab-btn { padding: 10px 14px; }
+        @media (max-width: 700px) {
+            body { padding: 14px 12px 36px; }
+            header { padding: 16px; flex-wrap: wrap; }
+            header h1 { font-size: 1.6rem; }
+            .card { padding: 18px; }
+            .nav-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+            .nav-tabs::-webkit-scrollbar { display: none; }
+            .tab-btn { padding: 10px 14px; white-space: nowrap; flex-shrink: 0; }
             .chat-msg { max-width: 92%; }
+            .theme-switch button span { display: none; }
+            .theme-switch button { padding: 8px 12px; }
         }
 
-        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
         ::-webkit-scrollbar-track { background: var(--bg-primary); }
-        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
         ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { animation: none !important; transition: none !important; }
+        }
     </style>
 </head>
 <body>
@@ -573,16 +622,19 @@
             <h1>المساعد الجامعي</h1>
             <p style="color: var(--text-secondary); font-size: 0.9rem; margin-top: 4px;" id="userEmailDisplay">نظام إدارة دراستك الكامل والأرشيف</p>
         </div>
-        <button class="theme-toggle" onclick="toggleTheme()">☀️ / 🌙</button>
+        <div class="theme-switch" role="group" aria-label="وضع العرض">
+            <button type="button" id="themeBtnLight" onclick="applyTheme('light'); safeSetItem('theme','light')" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>نهاري</span></button>
+            <button type="button" id="themeBtnDark" onclick="applyTheme('dark'); safeSetItem('theme','dark')" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>ليلي</span></button>
+        </div>
     </header>
 
     <div class="nav-tabs">
-        <button class="tab-btn active" onclick="switchTab('tab-materials', this)">📂 المواد</button>
-        <button class="tab-btn" onclick="switchTab('tab-exams', this)">📝 الامتحانات</button>
-        <button class="tab-btn" onclick="switchTab('tab-ai', this)">🤖 المساعد الذكي</button>
-        <button class="tab-btn" onclick="switchTab('tab-todos', this)">✅ المهام والواجبات</button>
-        <button class="tab-btn" onclick="switchTab('tab-gpa', this)">📊 حاسبة GPA</button>
-        <button class="tab-btn" onclick="switchTab('tab-settings', this)">⚙️ حساب الطالب والمصادر</button>
+        <button class="tab-btn active" onclick="switchTab('tab-materials', this)">المواد</button>
+        <button class="tab-btn" onclick="switchTab('tab-exams', this)">الامتحانات</button>
+        <button class="tab-btn" onclick="switchTab('tab-ai', this)">المساعد الذكي</button>
+        <button class="tab-btn" onclick="switchTab('tab-todos', this)">المهام والواجبات</button>
+        <button class="tab-btn" onclick="switchTab('tab-gpa', this)">حاسبة GPA</button>
+        <button class="tab-btn" onclick="switchTab('tab-settings', this)">حساب الطالب والمصادر</button>
     </div>
 
     <!-- ================= 1. المواد والمحاضرات ================= -->
@@ -969,206 +1021,6 @@
             }
         }
 
-        // =========================================================================
-        // 0.5 مزامنة الأرشيف سحابياً حسب البريد الجامعي عبر الأجهزة
-        // =========================================================================
-        const CLOUD_SYNC_ENDPOINT = 'https://kvdb.io/uni_assistant_v1/';
-        let currentActiveEmail = (safeGetItem('user_email') || '').trim().toLowerCase();
-        let cloudSyncTimer = null;
-        let isApplyingCloudSnapshot = false;
-
-        function normalizeStudentEmail(email) {
-            return String(email || '').trim().toLowerCase();
-        }
-
-        function getCloudBucketKey(email) {
-            const clean = normalizeStudentEmail(email);
-            if (!clean) return '';
-            const safeKey = encodeURIComponent(clean.replace(/[^a-z0-9._@-]/g, '_'));
-            return `${CLOUD_SYNC_ENDPOINT}student_${safeKey}`;
-        }
-
-        function blobToDataUrl(blob) {
-            return new Promise((resolve, reject) => {
-                if (!blob) return resolve('');
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result || '');
-                reader.onerror = () => reject(reader.error || new Error('تعذر قراءة الملف.'));
-                reader.readAsDataURL(blob);
-            });
-        }
-
-        async function exportFullArchiveSnapshot() {
-            const exportedSubjects = [];
-            for (const sub of db) {
-                const exportedLectures = [];
-                for (const lec of (sub.lectures || [])) {
-                    let pdfDataUrl = '';
-                    let audioDataUrl = '';
-                    if (lec.pdfFileId) {
-                        const pdfRec = await idbGetFileRecord(lec.pdfFileId);
-                        if (pdfRec && pdfRec.blob && pdfRec.blob.size <= 4 * 1024 * 1024) {
-                            pdfDataUrl = await blobToDataUrl(pdfRec.blob);
-                        }
-                    }
-                    if (lec.audioFileId) {
-                        const audioRec = await idbGetFileRecord(lec.audioFileId);
-                        if (audioRec && audioRec.blob && audioRec.blob.size <= 5 * 1024 * 1024) {
-                            audioDataUrl = await blobToDataUrl(audioRec.blob);
-                        }
-                    }
-                    exportedLectures.push({
-                        id: lec.id,
-                        createdAt: lec.createdAt || Date.now(),
-                        title: lec.title,
-                        pdfName: lec.pdfName || null,
-                        pdfText: lec.pdfText || '',
-                        pdfDataUrl: pdfDataUrl,
-                        audioDataUrl: audioDataUrl
-                    });
-                }
-                exportedSubjects.push({
-                    id: sub.id,
-                    createdAt: sub.createdAt || Date.now(),
-                    name: sub.name,
-                    lectures: exportedLectures
-                });
-            }
-
-            return {
-                updatedAt: Date.now(),
-                email: currentActiveEmail,
-                subjects: exportedSubjects,
-                tasks: tasksDb,
-                gpa: gpaDb
-            };
-        }
-
-        async function applyCloudArchiveSnapshot(snapshot) {
-            if (!snapshot || typeof snapshot !== 'object') return;
-            isApplyingCloudSnapshot = true;
-            try {
-                const existingSubs = await idbGetAllSubjects();
-                for (const oldSub of existingSubs) {
-                    for (const oldLec of (oldSub.lectures || [])) {
-                        await idbDeleteFileRecord(oldLec.pdfFileId);
-                        await idbDeleteFileRecord(oldLec.audioFileId);
-                    }
-                    await idbDeleteSubject(oldSub.id);
-                }
-
-                const incomingSubs = Array.isArray(snapshot.subjects) ? snapshot.subjects : [];
-                for (const sub of incomingSubs) {
-                    const cleanLectures = [];
-                    for (const lec of (sub.lectures || [])) {
-                        const lecId = lec.id || generateUniqueId();
-                        let pdfFileId = null;
-                        let audioFileId = null;
-
-                        if (lec.pdfDataUrl) {
-                            const pdfBlob = dataUrlToBlob(lec.pdfDataUrl);
-                            if (pdfBlob) {
-                                pdfFileId = `pdf_${lecId}`;
-                                await idbSaveFileRecord({
-                                    id: pdfFileId,
-                                    blob: pdfBlob,
-                                    name: lec.pdfName || `${lec.title || 'lecture'}.pdf`,
-                                    type: pdfBlob.type || 'application/pdf'
-                                });
-                            }
-                        }
-
-                        if (lec.audioDataUrl) {
-                            const audioBlob = dataUrlToBlob(lec.audioDataUrl);
-                            if (audioBlob) {
-                                audioFileId = `audio_${lecId}`;
-                                await idbSaveFileRecord({
-                                    id: audioFileId,
-                                    blob: audioBlob,
-                                    name: `${lec.title || 'audio'}.webm`,
-                                    type: audioBlob.type || 'audio/webm'
-                                });
-                            }
-                        }
-
-                        cleanLectures.push({
-                            id: lecId,
-                            createdAt: lec.createdAt || Date.now(),
-                            title: lec.title,
-                            pdfName: lec.pdfName || null,
-                            pdfText: lec.pdfText || '',
-                            pdfFileId: pdfFileId,
-                            audioFileId: audioFileId
-                        });
-                    }
-
-                    await idbSaveSubject({
-                        id: sub.id || generateUniqueId(),
-                        createdAt: sub.createdAt || Date.now(),
-                        name: sub.name,
-                        lectures: cleanLectures
-                    });
-                }
-
-                tasksDb = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
-                gpaDb = Array.isArray(snapshot.gpa) ? snapshot.gpa : [];
-                safeSetItem('tasks_db', JSON.stringify(tasksDb));
-                safeSetItem('gpa_db', JSON.stringify(gpaDb));
-                renderTasks();
-                renderGpa();
-                await refreshSubjectsFromIDB();
-            } finally {
-                isApplyingCloudSnapshot = false;
-            }
-        }
-
-        async function pushArchiveToCloud(emailOverride = '') {
-            const email = normalizeStudentEmail(emailOverride || currentActiveEmail);
-            if (!email || isApplyingCloudSnapshot) return;
-            const url = getCloudBucketKey(email);
-            if (!url) return;
-
-            try {
-                const payload = await exportFullArchiveSnapshot();
-                await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-            } catch (err) {
-                console.warn('Cloud push note:', err);
-            }
-        }
-
-        function scheduleCloudSync() {
-            if (!currentActiveEmail || isApplyingCloudSnapshot) return;
-            if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
-            cloudSyncTimer = setTimeout(() => {
-                pushArchiveToCloud(currentActiveEmail);
-            }, 800);
-        }
-
-        async function pullArchiveFromCloud(email) {
-            const clean = normalizeStudentEmail(email);
-            if (!clean) return false;
-            const url = getCloudBucketKey(clean);
-            if (!url) return false;
-
-            try {
-                const res = await fetch(url, { cache: 'no-store' });
-                if (!res.ok) return false;
-                const snapshot = await res.json();
-                if (snapshot && (Array.isArray(snapshot.subjects) || Array.isArray(snapshot.tasks) || Array.isArray(snapshot.gpa))) {
-                    await applyCloudArchiveSnapshot(snapshot);
-                    return true;
-                }
-                return false;
-            } catch (err) {
-                console.warn('Cloud pull note:', err);
-                return false;
-            }
-        }
-
         // --- 1. النظام الأمني (تجزئة SHA-256 للرمز PIN) ---
         let savedPinHash = safeGetItem('app_pin_hash');
 
@@ -1202,7 +1054,7 @@
 
             if (savedPinHash) {
                 statusText.innerText = 'الحالة: مفعّل ومحمّى بتجزئة SHA-256 🔒';
-                statusText.style.color = '#10B981';
+                statusText.style.color = 'var(--ok)';
                 setupSec.style.display = 'none';
                 manageSec.style.display = 'flex';
             } else {
@@ -1270,19 +1122,12 @@
             }
         }
 
-        async function saveEmail() {
-            const email = normalizeStudentEmail(document.getElementById('emailInput').value);
-            if (!email) { alert('أدخل البريد الجامعي أولاً'); return; }
-            if (!safeSetItem('user_email', email)) return;
-            currentActiveEmail = email;
-            document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
-
-            const synced = await pullArchiveFromCloud(email);
-            if (synced) {
-                alert('تم تسجيل الدخول واسترجاع أرشيفك المرتبط بالبريد الجامعي بنجاح!');
-            } else {
-                await pushArchiveToCloud(email);
-                alert('تم حفظ البريد الجامعي وربط أرشيفك للمزامنة عبر الأجهزة!');
+        function saveEmail() {
+            const email = document.getElementById('emailInput').value.trim();
+            if (email) {
+                if (!safeSetItem('user_email', email)) return;
+                document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
+                alert('تم الحفظ!');
             }
         }
 
@@ -1323,8 +1168,14 @@
         // --- 2. التبديل الليلي/النهاري ---
         function applyTheme(theme) {
             const html = document.documentElement;
+            const mode = theme === 'light' ? 'light' : 'dark';
             html.classList.remove('dark', 'light');
-            html.classList.add(theme === 'light' ? 'light' : 'dark');
+            html.classList.add(mode);
+            const bL = document.getElementById('themeBtnLight'), bD = document.getElementById('themeBtnDark');
+            if (bL) bL.setAttribute('aria-pressed', String(mode === 'light'));
+            if (bD) bD.setAttribute('aria-pressed', String(mode === 'dark'));
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', mode === 'light' ? '#F6F3EC' : '#0D121C');
         }
 
         function toggleTheme() {
@@ -1354,7 +1205,6 @@
             db.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
             await renderSubjects();
             await updateStorageEstimateUI();
-            scheduleCloudSync();
         }
 
         async function addSubject() {
@@ -1528,15 +1378,15 @@
                 extractedPdfText = text;
                 if (extractedPdfText.length > 0) {
                     statusEl.innerText = `✅ جاهز للحفظ في IndexedDB (${sizeMB} MB) + تم استخراج ${extractedPdfText.length} حرف`;
-                    statusEl.style.color = '#10B981';
+                    statusEl.style.color = 'var(--ok)';
                 } else {
                     statusEl.innerText = `✅ ملف PDF جاهز للحفظ (${sizeMB} MB) - ملاحظة: الملف قد يكون صوراً ممسوحة ضوئياً`;
-                    statusEl.style.color = '#F59E0B';
+                    statusEl.style.color = 'var(--warn)';
                 }
             } catch (err) {
                 if (mySeq !== pdfSelectionSeq) return;
                 statusEl.innerText = `✅ ملف PDF جاهز للحفظ (${sizeMB} MB) بدون استخراج نص`;
-                statusEl.style.color = '#F59E0B';
+                statusEl.style.color = 'var(--warn)';
             }
         }
 
@@ -1551,7 +1401,7 @@
             currentAudioBlob = file;
             const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
             statusEl.innerText = `✅ تم اختيار الملف الصوتي: ${file.name} (${sizeMB} MB)`;
-            statusEl.style.color = '#10B981';
+            statusEl.style.color = 'var(--ok)';
         }
 
         let mediaRecorder;
@@ -1600,7 +1450,7 @@
                     await requestWakeLock();
                     btn.innerText = '⏹️ إيقاف التسجيل';
                     statusEl.innerText = '🔴 جاري التسجيل الصوتي...';
-                    statusEl.style.color = '#EF4444';
+                    statusEl.style.color = 'var(--err)';
                     mediaRecorder.ondataavailable = e => {
                         if (e.data && e.data.size > 0) audioChunks.push(e.data);
                     };
@@ -1612,7 +1462,7 @@
                         const sizeMB = (currentAudioBlob.size / (1024 * 1024)).toFixed(2);
                         btn.innerText = '🎤 تسجيل مجدداً';
                         statusEl.innerText = `✅ تم تسجيل الصوت بنجاح (${sizeMB} MB) وجاهز للحفظ في IndexedDB`;
-                        statusEl.style.color = '#10B981';
+                        statusEl.style.color = 'var(--ok)';
                     };
                     mediaRecorder.start();
                 } catch(e) {
@@ -1928,25 +1778,18 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
         // --- 5. الاتصال الفعلي بـ Gemini API مع إعادة محاولة ونماذج احتياطية وبث مباشر ---
         const GEMINI_MODELS = [
             'gemini-3.8-flash',
-            'gemini-2.5-flash',
+            'gemini-3.6-flash',
+            'gemini-3.5-flash-lite',
             'gemini-2.5-flash-lite'
         ];
-
-        function isTransientDemandError(status, message = '') {
-            return (
-                status === 503 ||
-                status === 429 ||
-                status === 500 ||
-                /high demand|overloaded|temporarily|rate limit|unavailable|resource_exhausted/i.test(message)
-            );
-        }
+        const ATTEMPTS_PER_MODEL = 2;
+        const REQUEST_TIMEOUT_MS = 60000;
 
         function sleepMs(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
         }
 
-        async function requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey) {
-            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        function buildGeminiBody(promptText, systemInstruction, jsonMode) {
             const body = {
                 contents: [{ role: 'user', parts: [{ text: promptText }] }]
             };
@@ -1956,32 +1799,81 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (jsonMode) {
                 body.generationConfig = { responseMimeType: 'application/json' };
             }
+            return body;
+        }
 
-            const res = await fetch(endpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                body: JSON.stringify(body)
-            });
-
-            if (!res.ok) {
-                const errData = await res.json().catch(() => ({}));
-                const msg = errData.error?.message || `HTTP ${res.status}`;
-                const err = new Error(msg);
-                err.status = res.status;
-                err.transient = isTransientDemandError(res.status, msg);
-                throw err;
-            }
-
-            const data = await res.json();
+        function extractGeminiText(data) {
             const parts = data.candidates?.[0]?.content?.parts || [];
-            const text = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim();
-            if (!text) {
-                const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
-                const err = new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
-                err.transient = true;
-                throw err;
+            return parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
+        }
+
+        // يجرب النماذج بالترتيب: 503/500 يعيد المحاولة بتأخير متزايد، 429/404 ينتقل للنموذج التالي
+        async function runWithFallback(task) {
+            let lastError = null;
+
+            for (const model of GEMINI_MODELS) {
+                for (let attempt = 1; attempt <= ATTEMPTS_PER_MODEL; attempt++) {
+                    try {
+                        return await task(model);
+                    } catch (err) {
+                        lastError = err;
+                        console.warn(`Gemini [${model}] محاولة ${attempt}:`, err.status || err.name, err.message);
+                        // خطأ بالمفتاح أو بالطلب نفسه: لا فائدة من إعادة المحاولة
+                        if ([400, 401, 403].includes(err.status)) throw err;
+                        // تجاوز الحد أو النموذج غير متاح أو انتهت المهلة: جرب النموذج التالي
+                        if (err.status === 429 || err.status === 404 || err.name === 'AbortError') break;
+                        if (attempt < ATTEMPTS_PER_MODEL) {
+                            await sleepMs(1500 * attempt + Math.random() * 500);
+                        }
+                    }
+                }
             }
-            return text;
+
+            throw describeGeminiError(lastError);
+        }
+
+        function describeGeminiError(err) {
+            let msg;
+            if (err?.status === 503) msg = 'سيرفرات Google مضغوطة حالياً على كل النماذج، حاول بعد دقيقة. (503)';
+            else if (err?.status === 429) msg = 'وصلت حد الاستخدام لمفتاحك، انتظر قليلاً أو راجع الحدود في AI Studio. (429)';
+            else if (err?.name === 'AbortError') msg = 'انتهت مهلة الاتصال، تأكد من الإنترنت وحاول مجدداً.';
+            else return err || new Error('تعذر الاتصال بـ Gemini.');
+            const friendly = new Error(msg);
+            friendly.status = err.status;
+            return friendly;
+        }
+
+        // المؤقت يلغي الطلب إذا توقف الرد؛ ويتجدد مع كل جزء يصل أثناء البث
+        async function geminiFetch(model, method, body, apiKey, consume) {
+            const controller = new AbortController();
+            let timer = null;
+            const keepAlive = () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+            };
+            keepAlive();
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                    body: JSON.stringify(body),
+                    signal: controller.signal
+                });
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    const err = new Error(errData.error?.message || `HTTP ${res.status}`);
+                    err.status = res.status;
+                    throw err;
+                }
+                return await consume(res, keepAlive);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function emptyResponseError(data) {
+            const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+            return new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
         }
 
         async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
@@ -1989,29 +1881,16 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
+            const body = buildGeminiBody(promptText, systemInstruction, jsonMode);
 
-            let lastError = null;
-
-            for (const model of GEMINI_MODELS) {
-                for (let attempt = 1; attempt <= 2; attempt++) {
-                    try {
-                        return await requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey);
-                    } catch (err) {
-                        lastError = err;
-                        if (err.status === 400 || err.status === 401 || err.status === 403) {
-                            throw err;
-                        }
-                        if (!err.transient) {
-                            break;
-                        }
-                        if (attempt < 2) {
-                            await sleepMs(600 * attempt);
-                        }
-                    }
-                }
-            }
-
-            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
+            return runWithFallback(model =>
+                geminiFetch(model, 'generateContent', body, apiKey, async res => {
+                    const data = await res.json();
+                    const text = extractGeminiText(data).trim();
+                    if (!text) throw emptyResponseError(data);
+                    return text;
+                })
+            );
         }
 
         async function streamGeminiAPI(promptText, systemInstruction = '', onChunk = null) {
@@ -2019,85 +1898,57 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
+            // متصفحات قديمة لا تدعم البث
+            if (typeof ReadableStream === 'undefined') {
+                const fullText = await callGeminiAPI(promptText, systemInstruction, false);
+                if (typeof onChunk === 'function') onChunk(fullText);
+                return fullText;
+            }
+            const body = buildGeminiBody(promptText, systemInstruction, false);
 
-            let lastError = null;
-
-            for (const model of GEMINI_MODELS) {
-                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
-                const body = {
-                    contents: [{ role: 'user', parts: [{ text: promptText }] }]
-                };
-                if (systemInstruction) {
-                    body.systemInstruction = { parts: [{ text: systemInstruction }] };
-                }
-
-                try {
-                    const res = await fetch(endpoint, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                        body: JSON.stringify(body)
-                    });
-
-                    if (!res.ok) {
-                        const errData = await res.json().catch(() => ({}));
-                        const msg = errData.error?.message || `HTTP ${res.status}`;
-                        const err = new Error(msg);
-                        err.status = res.status;
-                        err.transient = isTransientDemandError(res.status, msg);
-                        lastError = err;
-                        if (res.status === 400 || res.status === 401 || res.status === 403) throw err;
-                        if (err.transient) continue;
-                        break;
-                    }
-
-                    if (!res.body || typeof res.body.getReader !== 'function') {
-                        const fullText = await callGeminiAPI(promptText, systemInstruction, false);
-                        if (typeof onChunk === 'function') onChunk(fullText);
-                        return fullText;
-                    }
-
+            return runWithFallback(model =>
+                geminiFetch(model, 'streamGenerateContent?alt=sse', body, apiKey, async (res, keepAlive) => {
                     const reader = res.body.getReader();
                     const decoder = new TextDecoder();
                     let buffer = '';
                     let accumulated = '';
+                    let lastData = null;
+
+                    const handleLine = line => {
+                        const trimmed = line.trim();
+                        if (!trimmed.startsWith('data:')) return;
+                        let parsed;
+                        try { parsed = JSON.parse(trimmed.slice(5).trim()); } catch (_) { return; }
+                        // خطأ يصل داخل البث نفسه
+                        if (parsed.error) {
+                            const err = new Error(parsed.error.message || 'خطأ أثناء البث');
+                            err.status = parsed.error.code;
+                            throw err;
+                        }
+                        lastData = parsed;
+                        const delta = extractGeminiText(parsed);
+                        if (delta) {
+                            accumulated += delta;
+                            if (typeof onChunk === 'function') onChunk(accumulated);
+                        }
+                    };
 
                     while (true) {
                         const { done, value } = await reader.read();
                         if (done) break;
+                        keepAlive();
                         buffer += decoder.decode(value, { stream: true });
                         const lines = buffer.split('\n');
                         buffer = lines.pop() || '';
-
-                        for (const line of lines) {
-                            const trimmed = line.trim();
-                            if (!trimmed.startsWith('data:')) continue;
-                            const jsonStr = trimmed.slice(5).trim();
-                            if (!jsonStr || jsonStr === '[DONE]') continue;
-                            try {
-                                const parsed = JSON.parse(jsonStr);
-                                const parts = parsed.candidates?.[0]?.content?.parts || [];
-                                const delta = parts
-                                    .filter(p => typeof p.text === 'string' && !p.thought)
-                                    .map(p => p.text)
-                                    .join('');
-                                if (delta) {
-                                    accumulated += delta;
-                                    if (typeof onChunk === 'function') onChunk(accumulated);
-                                }
-                            } catch (_) {}
-                        }
+                        lines.forEach(handleLine);
                     }
+                    handleLine(buffer + decoder.decode());
 
                     const finalText = accumulated.trim();
-                    if (finalText) return finalText;
-                    throw new Error('لم يقم Gemini بإرجاع نص.');
-                } catch (err) {
-                    lastError = err;
-                    if (err.status === 400 || err.status === 401 || err.status === 403) throw err;
-                }
-            }
-
-            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
+                    if (!finalText) throw emptyResponseError(lastData);
+                    return finalText;
+                })
+            );
         }
 
         function parseJsonSafe(rawText) {
@@ -2197,14 +2048,14 @@ ${context}
                     if (idx === Number(q.correctIndex)) {
                         div.classList.add('correct');
                         document.getElementById('qFeedback').innerText = `✅ إجابة صحيحة! ${q.explanation || ''}`;
-                        document.getElementById('qFeedback').style.color = '#10B981';
+                        document.getElementById('qFeedback').style.color = 'var(--ok)';
                     } else {
                         div.classList.add('wrong');
                         if (optionsDiv.children[Number(q.correctIndex)]) {
                             optionsDiv.children[Number(q.correctIndex)].classList.add('correct');
                         }
                         document.getElementById('qFeedback').innerText = `❌ إجابة غير صحيحة. ${q.explanation || ''}`;
-                        document.getElementById('qFeedback').style.color = '#EF4444';
+                        document.getElementById('qFeedback').style.color = 'var(--err)';
                     }
                     const isLast = currentQuizIdx >= generatedQuestions.length - 1;
                     if (isLast) document.getElementById('qFeedback').innerText += '\n🎉 انتهى الاختبار!';
@@ -2352,7 +2203,7 @@ ${context}
             } catch (err) {
                 botDiv.innerText = err.message === 'NO_API_KEY'
                     ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
-                    : 'عذراً، السيرفرات مضغوطة حالياً أو حدث خطأ: ' + err.message;
+                    : 'عذراً، حدث خطأ: ' + err.message;
             } finally {
                 sendBtn.disabled = false;
                 container.scrollTop = container.scrollHeight;
@@ -2361,7 +2212,7 @@ ${context}
 
         // --- 6. قائمة المهام (To-Do List) ---
         let tasksDb = loadJsonArray('tasks_db');
-        function saveTasksDb() { safeSetItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); scheduleCloudSync(); }
+        function saveTasksDb() { safeSetItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); }
         function addTask() {
             const title = document.getElementById('taskTitle').value.trim();
             const date = document.getElementById('taskDate').value;
@@ -2394,7 +2245,7 @@ ${context}
 
         // --- 7. حاسبة المعدل التراكمي (GPA Calculator) ---
         let gpaDb = loadJsonArray('gpa_db');
-        function saveGpaDb() { safeSetItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); scheduleCloudSync(); }
+        function saveGpaDb() { safeSetItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); }
         function addGpaItem() {
             const name = document.getElementById('gpaSubjectName').value.trim();
             const credits = Number(document.getElementById('gpaCredits').value);
@@ -2449,7 +2300,7 @@ ${context}
 
         function initApp() {
             checkPinLock();
-            applyTheme(safeGetItem('theme') || 'dark');
+            applyTheme(safeGetItem('theme') || (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
             renderTasks();
             renderGpa();
             const email = safeGetItem('user_email');
@@ -2468,16 +2319,13 @@ ${context}
                     await openDatabase();
                     await migrateLegacyLocalStorageToIDB();
                     await refreshSubjectsFromIDB();
-                    if (currentActiveEmail) {
-                        await pullArchiveFromCloud(currentActiveEmail);
-                    }
                     if (navigator.storage && navigator.storage.persist) {
                         navigator.storage.persist().catch(() => {});
                     }
                 } catch (err) {
                     console.error(err);
                     document.getElementById('subjectsContainer').innerHTML =
-                        '<p style="color: #EF4444;">تعذر فتح قاعدة بيانات المتصفح (IndexedDB). قد تكون في وضع التصفح الخاص أو التخزين معطّل.</p>';
+                        '<p style="color: var(--err);">تعذر فتح قاعدة بيانات المتصفح (IndexedDB). قد تكون في وضع التصفح الخاص أو التخزين معطّل.</p>';
                 }
             })();
         }
