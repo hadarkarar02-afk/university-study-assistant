@@ -969,6 +969,206 @@
             }
         }
 
+        // =========================================================================
+        // 0.5 مزامنة الأرشيف سحابياً حسب البريد الجامعي عبر الأجهزة
+        // =========================================================================
+        const CLOUD_SYNC_ENDPOINT = 'https://kvdb.io/uni_assistant_v1/';
+        let currentActiveEmail = (safeGetItem('user_email') || '').trim().toLowerCase();
+        let cloudSyncTimer = null;
+        let isApplyingCloudSnapshot = false;
+
+        function normalizeStudentEmail(email) {
+            return String(email || '').trim().toLowerCase();
+        }
+
+        function getCloudBucketKey(email) {
+            const clean = normalizeStudentEmail(email);
+            if (!clean) return '';
+            const safeKey = encodeURIComponent(clean.replace(/[^a-z0-9._@-]/g, '_'));
+            return `${CLOUD_SYNC_ENDPOINT}student_${safeKey}`;
+        }
+
+        function blobToDataUrl(blob) {
+            return new Promise((resolve, reject) => {
+                if (!blob) return resolve('');
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result || '');
+                reader.onerror = () => reject(reader.error || new Error('تعذر قراءة الملف.'));
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        async function exportFullArchiveSnapshot() {
+            const exportedSubjects = [];
+            for (const sub of db) {
+                const exportedLectures = [];
+                for (const lec of (sub.lectures || [])) {
+                    let pdfDataUrl = '';
+                    let audioDataUrl = '';
+                    if (lec.pdfFileId) {
+                        const pdfRec = await idbGetFileRecord(lec.pdfFileId);
+                        if (pdfRec && pdfRec.blob && pdfRec.blob.size <= 4 * 1024 * 1024) {
+                            pdfDataUrl = await blobToDataUrl(pdfRec.blob);
+                        }
+                    }
+                    if (lec.audioFileId) {
+                        const audioRec = await idbGetFileRecord(lec.audioFileId);
+                        if (audioRec && audioRec.blob && audioRec.blob.size <= 5 * 1024 * 1024) {
+                            audioDataUrl = await blobToDataUrl(audioRec.blob);
+                        }
+                    }
+                    exportedLectures.push({
+                        id: lec.id,
+                        createdAt: lec.createdAt || Date.now(),
+                        title: lec.title,
+                        pdfName: lec.pdfName || null,
+                        pdfText: lec.pdfText || '',
+                        pdfDataUrl: pdfDataUrl,
+                        audioDataUrl: audioDataUrl
+                    });
+                }
+                exportedSubjects.push({
+                    id: sub.id,
+                    createdAt: sub.createdAt || Date.now(),
+                    name: sub.name,
+                    lectures: exportedLectures
+                });
+            }
+
+            return {
+                updatedAt: Date.now(),
+                email: currentActiveEmail,
+                subjects: exportedSubjects,
+                tasks: tasksDb,
+                gpa: gpaDb
+            };
+        }
+
+        async function applyCloudArchiveSnapshot(snapshot) {
+            if (!snapshot || typeof snapshot !== 'object') return;
+            isApplyingCloudSnapshot = true;
+            try {
+                const existingSubs = await idbGetAllSubjects();
+                for (const oldSub of existingSubs) {
+                    for (const oldLec of (oldSub.lectures || [])) {
+                        await idbDeleteFileRecord(oldLec.pdfFileId);
+                        await idbDeleteFileRecord(oldLec.audioFileId);
+                    }
+                    await idbDeleteSubject(oldSub.id);
+                }
+
+                const incomingSubs = Array.isArray(snapshot.subjects) ? snapshot.subjects : [];
+                for (const sub of incomingSubs) {
+                    const cleanLectures = [];
+                    for (const lec of (sub.lectures || [])) {
+                        const lecId = lec.id || generateUniqueId();
+                        let pdfFileId = null;
+                        let audioFileId = null;
+
+                        if (lec.pdfDataUrl) {
+                            const pdfBlob = dataUrlToBlob(lec.pdfDataUrl);
+                            if (pdfBlob) {
+                                pdfFileId = `pdf_${lecId}`;
+                                await idbSaveFileRecord({
+                                    id: pdfFileId,
+                                    blob: pdfBlob,
+                                    name: lec.pdfName || `${lec.title || 'lecture'}.pdf`,
+                                    type: pdfBlob.type || 'application/pdf'
+                                });
+                            }
+                        }
+
+                        if (lec.audioDataUrl) {
+                            const audioBlob = dataUrlToBlob(lec.audioDataUrl);
+                            if (audioBlob) {
+                                audioFileId = `audio_${lecId}`;
+                                await idbSaveFileRecord({
+                                    id: audioFileId,
+                                    blob: audioBlob,
+                                    name: `${lec.title || 'audio'}.webm`,
+                                    type: audioBlob.type || 'audio/webm'
+                                });
+                            }
+                        }
+
+                        cleanLectures.push({
+                            id: lecId,
+                            createdAt: lec.createdAt || Date.now(),
+                            title: lec.title,
+                            pdfName: lec.pdfName || null,
+                            pdfText: lec.pdfText || '',
+                            pdfFileId: pdfFileId,
+                            audioFileId: audioFileId
+                        });
+                    }
+
+                    await idbSaveSubject({
+                        id: sub.id || generateUniqueId(),
+                        createdAt: sub.createdAt || Date.now(),
+                        name: sub.name,
+                        lectures: cleanLectures
+                    });
+                }
+
+                tasksDb = Array.isArray(snapshot.tasks) ? snapshot.tasks : [];
+                gpaDb = Array.isArray(snapshot.gpa) ? snapshot.gpa : [];
+                safeSetItem('tasks_db', JSON.stringify(tasksDb));
+                safeSetItem('gpa_db', JSON.stringify(gpaDb));
+                renderTasks();
+                renderGpa();
+                await refreshSubjectsFromIDB();
+            } finally {
+                isApplyingCloudSnapshot = false;
+            }
+        }
+
+        async function pushArchiveToCloud(emailOverride = '') {
+            const email = normalizeStudentEmail(emailOverride || currentActiveEmail);
+            if (!email || isApplyingCloudSnapshot) return;
+            const url = getCloudBucketKey(email);
+            if (!url) return;
+
+            try {
+                const payload = await exportFullArchiveSnapshot();
+                await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+            } catch (err) {
+                console.warn('Cloud push note:', err);
+            }
+        }
+
+        function scheduleCloudSync() {
+            if (!currentActiveEmail || isApplyingCloudSnapshot) return;
+            if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+            cloudSyncTimer = setTimeout(() => {
+                pushArchiveToCloud(currentActiveEmail);
+            }, 800);
+        }
+
+        async function pullArchiveFromCloud(email) {
+            const clean = normalizeStudentEmail(email);
+            if (!clean) return false;
+            const url = getCloudBucketKey(clean);
+            if (!url) return false;
+
+            try {
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) return false;
+                const snapshot = await res.json();
+                if (snapshot && (Array.isArray(snapshot.subjects) || Array.isArray(snapshot.tasks) || Array.isArray(snapshot.gpa))) {
+                    await applyCloudArchiveSnapshot(snapshot);
+                    return true;
+                }
+                return false;
+            } catch (err) {
+                console.warn('Cloud pull note:', err);
+                return false;
+            }
+        }
+
         // --- 1. النظام الأمني (تجزئة SHA-256 للرمز PIN) ---
         let savedPinHash = safeGetItem('app_pin_hash');
 
@@ -1070,12 +1270,19 @@
             }
         }
 
-        function saveEmail() {
-            const email = document.getElementById('emailInput').value.trim();
-            if (email) {
-                if (!safeSetItem('user_email', email)) return;
-                document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
-                alert('تم الحفظ!');
+        async function saveEmail() {
+            const email = normalizeStudentEmail(document.getElementById('emailInput').value);
+            if (!email) { alert('أدخل البريد الجامعي أولاً'); return; }
+            if (!safeSetItem('user_email', email)) return;
+            currentActiveEmail = email;
+            document.getElementById('userEmailDisplay').innerText = 'المستخدم: ' + email;
+
+            const synced = await pullArchiveFromCloud(email);
+            if (synced) {
+                alert('تم تسجيل الدخول واسترجاع أرشيفك المرتبط بالبريد الجامعي بنجاح!');
+            } else {
+                await pushArchiveToCloud(email);
+                alert('تم حفظ البريد الجامعي وربط أرشيفك للمزامنة عبر الأجهزة!');
             }
         }
 
@@ -1147,6 +1354,7 @@
             db.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
             await renderSubjects();
             await updateStorageEstimateUI();
+            scheduleCloudSync();
         }
 
         async function addSubject() {
@@ -1720,18 +1928,25 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
         // --- 5. الاتصال الفعلي بـ Gemini API مع إعادة محاولة ونماذج احتياطية وبث مباشر ---
         const GEMINI_MODELS = [
             'gemini-3.8-flash',
-            'gemini-3.6-flash',
-            'gemini-3.5-flash-lite',
+            'gemini-2.5-flash',
             'gemini-2.5-flash-lite'
         ];
-        const ATTEMPTS_PER_MODEL = 2;
-        const REQUEST_TIMEOUT_MS = 60000;
+
+        function isTransientDemandError(status, message = '') {
+            return (
+                status === 503 ||
+                status === 429 ||
+                status === 500 ||
+                /high demand|overloaded|temporarily|rate limit|unavailable|resource_exhausted/i.test(message)
+            );
+        }
 
         function sleepMs(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
         }
 
-        function buildGeminiBody(promptText, systemInstruction, jsonMode) {
+        async function requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey) {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
             const body = {
                 contents: [{ role: 'user', parts: [{ text: promptText }] }]
             };
@@ -1741,81 +1956,32 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (jsonMode) {
                 body.generationConfig = { responseMimeType: 'application/json' };
             }
-            return body;
-        }
 
-        function extractGeminiText(data) {
+            const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                body: JSON.stringify(body)
+            });
+
+            if (!res.ok) {
+                const errData = await res.json().catch(() => ({}));
+                const msg = errData.error?.message || `HTTP ${res.status}`;
+                const err = new Error(msg);
+                err.status = res.status;
+                err.transient = isTransientDemandError(res.status, msg);
+                throw err;
+            }
+
+            const data = await res.json();
             const parts = data.candidates?.[0]?.content?.parts || [];
-            return parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
-        }
-
-        // يجرب النماذج بالترتيب: 503/500 يعيد المحاولة بتأخير متزايد، 429/404 ينتقل للنموذج التالي
-        async function runWithFallback(task) {
-            let lastError = null;
-
-            for (const model of GEMINI_MODELS) {
-                for (let attempt = 1; attempt <= ATTEMPTS_PER_MODEL; attempt++) {
-                    try {
-                        return await task(model);
-                    } catch (err) {
-                        lastError = err;
-                        console.warn(`Gemini [${model}] محاولة ${attempt}:`, err.status || err.name, err.message);
-                        // خطأ بالمفتاح أو بالطلب نفسه: لا فائدة من إعادة المحاولة
-                        if ([400, 401, 403].includes(err.status)) throw err;
-                        // تجاوز الحد أو النموذج غير متاح أو انتهت المهلة: جرب النموذج التالي
-                        if (err.status === 429 || err.status === 404 || err.name === 'AbortError') break;
-                        if (attempt < ATTEMPTS_PER_MODEL) {
-                            await sleepMs(1500 * attempt + Math.random() * 500);
-                        }
-                    }
-                }
+            const text = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim();
+            if (!text) {
+                const reason = data.promptFeedback?.blockReason || data.candidates?.[0]?.finishReason;
+                const err = new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
+                err.transient = true;
+                throw err;
             }
-
-            throw describeGeminiError(lastError);
-        }
-
-        function describeGeminiError(err) {
-            let msg;
-            if (err?.status === 503) msg = 'سيرفرات Google مضغوطة حالياً على كل النماذج، حاول بعد دقيقة. (503)';
-            else if (err?.status === 429) msg = 'وصلت حد الاستخدام لمفتاحك، انتظر قليلاً أو راجع الحدود في AI Studio. (429)';
-            else if (err?.name === 'AbortError') msg = 'انتهت مهلة الاتصال، تأكد من الإنترنت وحاول مجدداً.';
-            else return err || new Error('تعذر الاتصال بـ Gemini.');
-            const friendly = new Error(msg);
-            friendly.status = err.status;
-            return friendly;
-        }
-
-        // المؤقت يلغي الطلب إذا توقف الرد؛ ويتجدد مع كل جزء يصل أثناء البث
-        async function geminiFetch(model, method, body, apiKey, consume) {
-            const controller = new AbortController();
-            let timer = null;
-            const keepAlive = () => {
-                clearTimeout(timer);
-                timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-            };
-            keepAlive();
-            try {
-                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${method}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-                    body: JSON.stringify(body),
-                    signal: controller.signal
-                });
-                if (!res.ok) {
-                    const errData = await res.json().catch(() => ({}));
-                    const err = new Error(errData.error?.message || `HTTP ${res.status}`);
-                    err.status = res.status;
-                    throw err;
-                }
-                return await consume(res, keepAlive);
-            } finally {
-                clearTimeout(timer);
-            }
-        }
-
-        function emptyResponseError(data) {
-            const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
-            return new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
+            return text;
         }
 
         async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
@@ -1823,16 +1989,29 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            const body = buildGeminiBody(promptText, systemInstruction, jsonMode);
 
-            return runWithFallback(model =>
-                geminiFetch(model, 'generateContent', body, apiKey, async res => {
-                    const data = await res.json();
-                    const text = extractGeminiText(data).trim();
-                    if (!text) throw emptyResponseError(data);
-                    return text;
-                })
-            );
+            let lastError = null;
+
+            for (const model of GEMINI_MODELS) {
+                for (let attempt = 1; attempt <= 2; attempt++) {
+                    try {
+                        return await requestSingleModel(model, promptText, systemInstruction, jsonMode, apiKey);
+                    } catch (err) {
+                        lastError = err;
+                        if (err.status === 400 || err.status === 401 || err.status === 403) {
+                            throw err;
+                        }
+                        if (!err.transient) {
+                            break;
+                        }
+                        if (attempt < 2) {
+                            await sleepMs(600 * attempt);
+                        }
+                    }
+                }
+            }
+
+            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
         }
 
         async function streamGeminiAPI(promptText, systemInstruction = '', onChunk = null) {
@@ -1840,57 +2019,85 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            // متصفحات قديمة لا تدعم البث
-            if (typeof ReadableStream === 'undefined') {
-                const fullText = await callGeminiAPI(promptText, systemInstruction, false);
-                if (typeof onChunk === 'function') onChunk(fullText);
-                return fullText;
-            }
-            const body = buildGeminiBody(promptText, systemInstruction, false);
 
-            return runWithFallback(model =>
-                geminiFetch(model, 'streamGenerateContent?alt=sse', body, apiKey, async (res, keepAlive) => {
+            let lastError = null;
+
+            for (const model of GEMINI_MODELS) {
+                const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+                const body = {
+                    contents: [{ role: 'user', parts: [{ text: promptText }] }]
+                };
+                if (systemInstruction) {
+                    body.systemInstruction = { parts: [{ text: systemInstruction }] };
+                }
+
+                try {
+                    const res = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+                        body: JSON.stringify(body)
+                    });
+
+                    if (!res.ok) {
+                        const errData = await res.json().catch(() => ({}));
+                        const msg = errData.error?.message || `HTTP ${res.status}`;
+                        const err = new Error(msg);
+                        err.status = res.status;
+                        err.transient = isTransientDemandError(res.status, msg);
+                        lastError = err;
+                        if (res.status === 400 || res.status === 401 || res.status === 403) throw err;
+                        if (err.transient) continue;
+                        break;
+                    }
+
+                    if (!res.body || typeof res.body.getReader !== 'function') {
+                        const fullText = await callGeminiAPI(promptText, systemInstruction, false);
+                        if (typeof onChunk === 'function') onChunk(fullText);
+                        return fullText;
+                    }
+
                     const reader = res.body.getReader();
                     const decoder = new TextDecoder();
                     let buffer = '';
                     let accumulated = '';
-                    let lastData = null;
-
-                    const handleLine = line => {
-                        const trimmed = line.trim();
-                        if (!trimmed.startsWith('data:')) return;
-                        let parsed;
-                        try { parsed = JSON.parse(trimmed.slice(5).trim()); } catch (_) { return; }
-                        // خطأ يصل داخل البث نفسه
-                        if (parsed.error) {
-                            const err = new Error(parsed.error.message || 'خطأ أثناء البث');
-                            err.status = parsed.error.code;
-                            throw err;
-                        }
-                        lastData = parsed;
-                        const delta = extractGeminiText(parsed);
-                        if (delta) {
-                            accumulated += delta;
-                            if (typeof onChunk === 'function') onChunk(accumulated);
-                        }
-                    };
 
                     while (true) {
                         const { done, value } = await reader.read();
                         if (done) break;
-                        keepAlive();
                         buffer += decoder.decode(value, { stream: true });
                         const lines = buffer.split('\n');
                         buffer = lines.pop() || '';
-                        lines.forEach(handleLine);
+
+                        for (const line of lines) {
+                            const trimmed = line.trim();
+                            if (!trimmed.startsWith('data:')) continue;
+                            const jsonStr = trimmed.slice(5).trim();
+                            if (!jsonStr || jsonStr === '[DONE]') continue;
+                            try {
+                                const parsed = JSON.parse(jsonStr);
+                                const parts = parsed.candidates?.[0]?.content?.parts || [];
+                                const delta = parts
+                                    .filter(p => typeof p.text === 'string' && !p.thought)
+                                    .map(p => p.text)
+                                    .join('');
+                                if (delta) {
+                                    accumulated += delta;
+                                    if (typeof onChunk === 'function') onChunk(accumulated);
+                                }
+                            } catch (_) {}
+                        }
                     }
-                    handleLine(buffer + decoder.decode());
 
                     const finalText = accumulated.trim();
-                    if (!finalText) throw emptyResponseError(lastData);
-                    return finalText;
-                })
-            );
+                    if (finalText) return finalText;
+                    throw new Error('لم يقم Gemini بإرجاع نص.');
+                } catch (err) {
+                    lastError = err;
+                    if (err.status === 400 || err.status === 401 || err.status === 403) throw err;
+                }
+            }
+
+            throw lastError || new Error('السيرفرات مضغوطة حالياً، يرجى المحاولة بعد قليل.');
         }
 
         function parseJsonSafe(rawText) {
@@ -2145,7 +2352,7 @@ ${context}
             } catch (err) {
                 botDiv.innerText = err.message === 'NO_API_KEY'
                     ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
-                    : 'عذراً، حدث خطأ: ' + err.message;
+                    : 'عذراً، السيرفرات مضغوطة حالياً أو حدث خطأ: ' + err.message;
             } finally {
                 sendBtn.disabled = false;
                 container.scrollTop = container.scrollHeight;
@@ -2154,7 +2361,7 @@ ${context}
 
         // --- 6. قائمة المهام (To-Do List) ---
         let tasksDb = loadJsonArray('tasks_db');
-        function saveTasksDb() { safeSetItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); }
+        function saveTasksDb() { safeSetItem('tasks_db', JSON.stringify(tasksDb)); renderTasks(); scheduleCloudSync(); }
         function addTask() {
             const title = document.getElementById('taskTitle').value.trim();
             const date = document.getElementById('taskDate').value;
@@ -2187,7 +2394,7 @@ ${context}
 
         // --- 7. حاسبة المعدل التراكمي (GPA Calculator) ---
         let gpaDb = loadJsonArray('gpa_db');
-        function saveGpaDb() { safeSetItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); }
+        function saveGpaDb() { safeSetItem('gpa_db', JSON.stringify(gpaDb)); renderGpa(); scheduleCloudSync(); }
         function addGpaItem() {
             const name = document.getElementById('gpaSubjectName').value.trim();
             const credits = Number(document.getElementById('gpaCredits').value);
@@ -2261,6 +2468,9 @@ ${context}
                     await openDatabase();
                     await migrateLegacyLocalStorageToIDB();
                     await refreshSubjectsFromIDB();
+                    if (currentActiveEmail) {
+                        await pullArchiveFromCloud(currentActiveEmail);
+                    }
                     if (navigator.storage && navigator.storage.persist) {
                         navigator.storage.persist().catch(() => {});
                     }
