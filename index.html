@@ -496,6 +496,7 @@
             font-weight: 700;
             color: var(--text-primary);
             margin-top: 14px;
+            white-space: pre-line;
         }
 
         .flashcard:hover {
@@ -545,7 +546,7 @@
             max-width: 80%;
             line-height: 1.7;
             font-weight: 500;
-            white-space: pre-wrap;
+            white-space: pre-line;
         }
 
         .user-msg {
@@ -811,6 +812,20 @@
                 .replace(/>/g, '&gt;')
                 .replace(/"/g, '&quot;')
                 .replace(/'/g, '&#39;');
+        }
+
+        function cleanDisplayText(raw) {
+            return String(raw ?? '')
+                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, '')
+                .replace(/```[\w-]*\n?/g, '')
+                .replace(/```/g, '')
+                .replace(/^#{1,6}\s+/gm, '')
+                .replace(/\*\*([^*]+)\*\*/g, '$1')
+                .replace(/__([^_]+)__/g, '$1')
+                .replace(/`([^`]+)`/g, '$1')
+                .replace(/^\s*[\*\-•]\s+/gm, '- ')
+                .replace(/\n{3,}/g, '\n\n')
+                .trim();
         }
 
         function generateUniqueId() {
@@ -1246,11 +1261,11 @@
             if (!Array.isArray(items) || items.length === 0) return '';
 
             const positioned = items
-                .filter(item => item && typeof item.str === 'string' && item.str.trim() !== '')
+                .filter(item => item && typeof item.str === 'string' && cleanDisplayText(item.str) !== '')
                 .map(item => {
                     const tx = item.transform || [1, 0, 0, 1, 0, 0];
                     return {
-                        str: item.str,
+                        str: cleanDisplayText(item.str),
                         x: tx[4] || 0,
                         y: tx[5] || 0,
                         width: item.width || 0,
@@ -1349,7 +1364,7 @@
                 ? `\n\n[ملاحظة: تم استخراج أول ${maxPages} صفحة من أصل ${totalPages} صفحة]`
                 : '';
 
-            return (pagesText.join('\n\n') + note).trim().slice(0, 60000);
+            return cleanDisplayText(pagesText.join('\n\n') + note).slice(0, 60000);
         }
 
         async function handlePdfSelection(event) {
@@ -1588,7 +1603,7 @@
             }
         }
 
-        function sampleLongText(text, maxChars = 3000) {
+        function sampleLongText(text, maxChars = 1800) {
             if (!text || text.length <= maxChars) return text;
             const partSize = Math.floor(maxChars / 3);
             const startPart = text.slice(0, partSize);
@@ -1610,13 +1625,10 @@
         function getAllMaterialsOverview() {
             const items = [];
             db.forEach(sub => {
-                const lecs = (sub.lectures || []).map(lec => {
-                    const chars = (lec.pdfText || '').length;
-                    return `${lec.title || 'محاضرة'} (${lec.pdfName || 'بدون PDF'}${chars ? `, ${chars} حرف` : ', بدون نص مستخرج'})`;
-                });
-                items.push(`- مادة "${sub.name}": ${lecs.length ? lecs.join(' | ') : 'لا توجد محاضرات'}`);
+                const lecs = (sub.lectures || []).map(lec => lec.title || lec.pdfName || 'محاضرة');
+                items.push(`${sub.name}: ${lecs.length ? lecs.join('، ') : 'بدون محاضرات'}`);
             });
-            return items.join('\n');
+            return items.slice(0, 12).join(' | ');
         }
 
         function getRelevantMaterialsContext(queryText) {
@@ -1673,9 +1685,9 @@
 
             scored.sort((a, b) => b.score - a.score);
             const matched = scored.filter(item => item.score > 0);
-            const chosen = matched.length > 0 ? matched.slice(0, 3) : scored.slice(0, 2);
+            const chosen = matched.length > 0 ? matched.slice(0, 2) : scored.slice(0, 1);
 
-            const perLectureBudget = chosen.length === 1 ? 6500 : chosen.length === 2 ? 4200 : 3000;
+            const perLectureBudget = chosen.length === 1 ? 3600 : 2200;
 
             return chosen.map(({ sub, lec, firstHit }) => {
                 const fullText = lec.pdfText.trim();
@@ -1688,20 +1700,15 @@
                 } else {
                     excerpt = sampleLongText(fullText, perLectureBudget);
                 }
-                return `=== [المصدر: مادة "${sub.name}" | محاضرة "${lec.title}" | ملف "${lec.pdfName || 'PDF'}"] ===\n${excerpt}`;
-            }).join('\n\n').slice(0, 12000);
+                return `[المصدر: ${sub.name} | ${lec.title} | ${lec.pdfName || 'PDF'}]\n${excerpt}`;
+            }).join('\n\n').slice(0, 4800);
         }
 
         function buildStrictMaterialsSystemPrompt(baseRole) {
             const overview = getAllMaterialsOverview();
             return `${baseRole}
-
-قواعد صارمة جداً للمصادر:
-1. مصدر معلوماتك الأساسي والوحيد هو "الملازم والمحاضرات المرفوعة في خانة المواد" المرفقة في السياق أدناه.
-2. لا تعتمد على معلوماتك العامة الخارجية إذا كانت المعلومة موجودة أو غير موجودة في الملازم؛ التزم بدقة بما ورد في الملازم.
-3. في بداية أو نهاية إجابتك، اذكر بوضوح اسم المادة واسم المحاضرة أو اسم الملزمة اللي أخذت منها المعلومة (مثلاً: المصدر: مادة ... - محاضرة ...).
-4. إذا سأل الطالب عن شيء غير مذكور إطلاقاً في الملازم المرفوعة، قل له بصراحة: "هذا الموضوع غير مذكور في الملازم المرفوعة في خانة المواد حالياً"، ولا تخترع معلومات من خارج الملزمة.
-${overview ? `\nفهرس المواد والمحاضرات المضافة حالياً:\n${overview}` : '\nلا توجد ملازم نصية مرفوعة في خانة المواد حالياً.'}`;
+اكتب بنص عربي واضح ومباشر بدون رموز تنسيق مثل ** أو ## أو \`\`\`.
+اعتمد فقط على الملازم المرفقة. اذكر المصدر (المادة / المحاضرة) بوضوح. إذا لم توجد المعلومة في الملازم فقل: "هذا الموضوع غير مذكور في الملازم المرفوعة في خانة المواد حالياً".${overview ? `\nالمواد: ${overview}` : ''}`;
         }
 
         async function renderSubjects() {
@@ -1775,15 +1782,15 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             container.innerHTML = fullHtml;
         }
 
-        // --- 5. الاتصال الفعلي بـ Gemini API مع إعادة محاولة ونماذج احتياطية وبث مباشر ---
+        // --- 5. الاتصال الفعلي بـ Gemini API مع سرعة استجابة عالية وبث مباشر ---
         const GEMINI_MODELS = [
-            'gemini-3.8-flash',
-            'gemini-3.6-flash',
             'gemini-3.5-flash-lite',
-            'gemini-2.5-flash-lite'
+            'gemini-2.5-flash-lite',
+            'gemini-3.8-flash',
+            'gemini-3.6-flash'
         ];
-        const ATTEMPTS_PER_MODEL = 2;
-        const REQUEST_TIMEOUT_MS = 60000;
+        const ATTEMPTS_PER_MODEL = 1;
+        const REQUEST_TIMEOUT_MS = 25000;
 
         function sleepMs(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
@@ -1807,7 +1814,6 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             return parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('');
         }
 
-        // يجرب النماذج بالترتيب: 503/500 يعيد المحاولة بتأخير متزايد، 429/404 ينتقل للنموذج التالي
         async function runWithFallback(task) {
             let lastError = null;
 
@@ -1818,12 +1824,10 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
                     } catch (err) {
                         lastError = err;
                         console.warn(`Gemini [${model}] محاولة ${attempt}:`, err.status || err.name, err.message);
-                        // خطأ بالمفتاح أو بالطلب نفسه: لا فائدة من إعادة المحاولة
                         if ([400, 401, 403].includes(err.status)) throw err;
-                        // تجاوز الحد أو النموذج غير متاح أو انتهت المهلة: جرب النموذج التالي
                         if (err.status === 429 || err.status === 404 || err.name === 'AbortError') break;
                         if (attempt < ATTEMPTS_PER_MODEL) {
-                            await sleepMs(1500 * attempt + Math.random() * 500);
+                            await sleepMs(600 * attempt);
                         }
                     }
                 }
@@ -1843,7 +1847,6 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             return friendly;
         }
 
-        // المؤقت يلغي الطلب إذا توقف الرد؛ ويتجدد مع كل جزء يصل أثناء البث
         async function geminiFetch(model, method, body, apiKey, consume) {
             const controller = new AbortController();
             let timer = null;
@@ -1898,11 +1901,10 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            // متصفحات قديمة لا تدعم البث
             if (typeof ReadableStream === 'undefined') {
                 const fullText = await callGeminiAPI(promptText, systemInstruction, false);
-                if (typeof onChunk === 'function') onChunk(fullText);
-                return fullText;
+                if (typeof onChunk === 'function') onChunk(cleanDisplayText(fullText));
+                return cleanDisplayText(fullText);
             }
             const body = buildGeminiBody(promptText, systemInstruction, false);
 
@@ -1919,7 +1921,6 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
                         if (!trimmed.startsWith('data:')) return;
                         let parsed;
                         try { parsed = JSON.parse(trimmed.slice(5).trim()); } catch (_) { return; }
-                        // خطأ يصل داخل البث نفسه
                         if (parsed.error) {
                             const err = new Error(parsed.error.message || 'خطأ أثناء البث');
                             err.status = parsed.error.code;
@@ -1929,7 +1930,7 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
                         const delta = extractGeminiText(parsed);
                         if (delta) {
                             accumulated += delta;
-                            if (typeof onChunk === 'function') onChunk(accumulated);
+                            if (typeof onChunk === 'function') onChunk(cleanDisplayText(accumulated));
                         }
                     };
 
@@ -1944,7 +1945,7 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
                     }
                     handleLine(buffer + decoder.decode());
 
-                    const finalText = accumulated.trim();
+                    const finalText = cleanDisplayText(accumulated);
                     if (!finalText) throw emptyResponseError(lastData);
                     return finalText;
                 })
@@ -1952,7 +1953,10 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
         }
 
         function parseJsonSafe(rawText) {
-            const cleaned = rawText.replace(/```json|```/gi, '').trim();
+            const cleaned = String(rawText ?? '')
+                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, '')
+                .replace(/```json|```/gi, '')
+                .trim();
             try {
                 const obj = JSON.parse(cleaned);
                 if (!Array.isArray(obj) && obj && typeof obj === 'object') {
@@ -1978,7 +1982,7 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
 
             const btn = document.getElementById('genQuizBtn');
             btn.disabled = true;
-            btn.innerText = '⏳ جاري توليد الأسئلة بـ Gemini...';
+            btn.innerText = '⏳ جاري التوليد السريع...';
 
             const context = getRelevantMaterialsContext(topic);
             if (!context) {
@@ -1987,31 +1991,28 @@ ${overview ? `\nفهرس المواد والمحاضرات المضافة حال
                 btn.innerText = '✨ توليد أسئلة الامتحان بـ Gemini';
                 return;
             }
-            const prompt = `أنشئ 3 أسئلة اختيار من متعدد باللغة العربية اعتماداً حصراً على الملازم المرفقة حول: "${topic}".
-اذكر في حقل explanation اسم المادة والمحاضرة/الملزمة التي أخذ منها السؤال.
-
-الملازم المرفقة:
+            const prompt = `3 أسئلة اختيار من متعدد بالعربية من الملزمة حول "${topic}". اذكر المصدر في explanation.
 ${context}
 
-أعد النتيجة بصيغة JSON فقط كمصفوفة من 3 كائنات بهذا الشكل الدقيق:
-[
-  {
-    "question": "نص السؤال",
-    "options": ["خيار 1", "خيار 2", "خيار 3", "خيار 4"],
-    "correctIndex": 0,
-    "explanation": "سبب مختصر للإجابة الصحيحة + المصدر (المادة / المحاضرة)"
-  }
-]`;
+JSON فقط:
+[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"... (المصدر: ...)"}]`;
 
             try {
                 const raw = await callGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت أستاذ جامعي ومصمم اختبارات يعتمد حصراً على ملازم الطالب المرفوعة. أعد JSON صالحاً فقط.'),
+                    buildStrictMaterialsSystemPrompt('أنت مصمم اختبارات جامعي مختصر ودقيق. أعد JSON فقط.'),
                     true
                 );
                 const parsed = parseJsonSafe(raw);
                 const valid = Array.isArray(parsed)
-                    ? parsed.filter(x => x && typeof x.question === 'string' && Array.isArray(x.options) && x.options.length >= 2)
+                    ? parsed
+                        .filter(x => x && typeof x.question === 'string' && Array.isArray(x.options) && x.options.length >= 2)
+                        .map(x => ({
+                            question: cleanDisplayText(x.question),
+                            options: x.options.map(opt => cleanDisplayText(opt)),
+                            correctIndex: Number(x.correctIndex),
+                            explanation: cleanDisplayText(x.explanation || '')
+                        }))
                     : [];
                 if (valid.length === 0) throw new Error('تنسيق الأسئلة غير متوقع.');
                 generatedQuestions = valid;
@@ -2082,36 +2083,44 @@ ${context}
             if (!topic) { alert('اكتب المادة أو الموضوع أولاً!'); return; }
 
             const btn = document.getElementById('genFlashBtn');
+            const textEl = document.getElementById('flashText');
+            const counterEl = document.getElementById('flashCounter');
             btn.disabled = true;
-            btn.innerText = '⏳ جاري توليد البطاقات...';
+            btn.innerText = '⏳ جاري التوليد...';
+            counterEl.innerText = 'بث مباشر من Gemini...';
+            textEl.innerText = '⏳ جاري تجهيز البطاقات...';
 
             const context = getRelevantMaterialsContext(topic);
             if (!context) {
                 alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini البطاقات من ملازمك.');
                 btn.disabled = false;
                 btn.innerText = '🔄 توليد بطاقات جديدة بـ Gemini';
+                counterEl.innerText = '';
+                textEl.innerText = 'اكتب موضوعاً واضغط على زر التوليد لإنشاء بطاقات تعليمية 💡';
                 return;
             }
-            const prompt = `أنشئ 5 بطاقات فلاش كارد (Flashcards) دراسية باللغة العربية اعتماداً حصراً على الملازم المرفقة حول: "${topic}".
-اجعل الوجه الخلفي (a) يشرح المعلومة من الملزمة ويذكر في نهايته اسم المادة والمحاضرة.
-
-الملازم المرفقة:
+            const prompt = `5 بطاقات فلاش كارد مختصرة بالعربية من الملزمة حول "${topic}". اذكر المصدر في نهاية كل إجابة.
 ${context}
 
-أعد النتيجة بصيغة JSON فقط كمصفوفة من 5 كائنات بهذا الشكل:
-[
-  { "q": "سؤال أو مفهوم في الوجه الأمامي", "a": "شرح واضح ومختصر من الملزمة (المصدر: المادة / المحاضرة)" }
-]`;
+JSON فقط:
+[{"q":"...","a":"... (المصدر: ...)"}]`;
 
             try {
-                const raw = await callGeminiAPI(
+                const raw = await streamGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت مساعد دراسي جامعي يعتمد حصراً على ملازم الطالب المرفوعة. أعد JSON صالحاً فقط.'),
-                    true
+                    buildStrictMaterialsSystemPrompt('أنت مساعد دراسي جامعي مختصر. أعد JSON صالحاً فقط.'),
+                    (partial) => {
+                        textEl.innerText = '⏳ جاري التوليد...\n' + partial.slice(-140);
+                    }
                 );
                 const parsed = parseJsonSafe(raw);
                 const validCards = Array.isArray(parsed)
-                    ? parsed.filter(c => c && typeof c.q === 'string' && typeof c.a === 'string')
+                    ? parsed
+                        .filter(c => c && typeof c.q === 'string' && typeof c.a === 'string')
+                        .map(c => ({
+                            q: cleanDisplayText(c.q),
+                            a: cleanDisplayText(c.a)
+                        }))
                     : [];
                 if (validCards.length === 0) throw new Error('لم يتم استلام بطاقات صالحة.');
                 flashCardsList = validCards;
@@ -2119,6 +2128,8 @@ ${context}
                 isFlipped = false;
                 updateFlashcardView();
             } catch (err) {
+                counterEl.innerText = '';
+                textEl.innerText = 'تعذر توليد البطاقات، حاول مجدداً 💡';
                 if (err.message === 'NO_API_KEY') {
                     alert('أدخل مفتاح Gemini API أولاً من تبويب (⚙️ حساب الطالب والمصادر) لتوليد بطاقات جديدة.');
                 } else {
@@ -2180,7 +2191,7 @@ ${context}
 
             const botDiv = document.createElement('div');
             botDiv.className = 'chat-msg bot-msg';
-            botDiv.innerText = '⏳ جاري التفكير مع Gemini...';
+            botDiv.innerText = '⏳ جاري الاتصال بـ Gemini...';
             container.appendChild(botDiv);
             container.scrollTop = container.scrollHeight;
             sendBtn.disabled = true;
@@ -2191,10 +2202,10 @@ ${context}
                     botDiv.innerText = 'ماكو ملازم نصية مرفوعة في خانة (📂 المواد) لحد هسه! ارفع ملف PDF للمادة حتى أجاوبك من ملازمك مباشرة.';
                     return;
                 }
-                const prompt = `الملازم المرفوعة في خانة المواد:\n${context}\n\nسؤال الطالب: ${text}\nأجب اعتماداً على الملازم أعلاه فقط، واذكر اسم المادة والمحاضرة/الملزمة كمصدر.`;
+                const prompt = `${context}\n\nسؤال الطالب: ${text}\nأجب بوضوح واختصار من الملزمة أعلاه فقط واذكر المصدر.`;
                 await streamGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت مساعد جامعي ذكي يتحدث بلهجة شبابية ودودة وواضحة بالعربية، ويشرح من ملازم الطالب المرفوعة فقط.'),
+                    buildStrictMaterialsSystemPrompt('أنت مساعد جامعي ذكي يشرح بلهجة شبابية ودودة وواضحة ومختصرة من ملازم الطالب المرفوعة فقط.'),
                     (partialText) => {
                         botDiv.innerText = partialText;
                         container.scrollTop = container.scrollHeight;
