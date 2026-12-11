@@ -481,6 +481,18 @@
         html.dark audio { filter: invert(0.9) hue-rotate(180deg); }
 
         /* ---------- الامتحانات ---------- */
+        .stream-pill {
+            display: inline-block;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--gold);
+            background: var(--accent-soft);
+            border: 1px solid var(--border-highlight);
+            padding: 3px 10px;
+            border-radius: 999px;
+            margin-bottom: 8px;
+        }
+
         .flashcard {
             background: var(--input-bg);
             border: 1px solid var(--border-strong);
@@ -524,6 +536,39 @@
 
         .correct { background: var(--ok-bg) !important; color: #fff !important; border-color: transparent !important; }
         .wrong { background: var(--err-bg) !important; color: #fff !important; border-color: transparent !important; }
+
+        /* ---------- نتائج البحث السريع في المصادر ---------- */
+        .source-results-box {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 8px;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+
+        .source-result-item {
+            background: var(--input-bg);
+            border: 1px solid var(--border);
+            border-right: 3px solid var(--accent);
+            border-radius: var(--radius-sm);
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .source-result-meta {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .source-result-snippet {
+            font-size: 0.86rem;
+            color: var(--text-secondary);
+            white-space: pre-line;
+        }
 
         /* ---------- المحادثة ---------- */
         .chat-box {
@@ -671,9 +716,10 @@
     <div id="tab-exams" class="app-section">
         <div class="card">
             <h2>📝 اختبار نفسك (Quiz)</h2>
-            <input type="text" id="quizTopic" placeholder="اكتب موضوع المادة أو اسم المحاضرة...">
-            <button class="btn" id="genQuizBtn" onclick="generateQuiz()">✨ توليد أسئلة الامتحان بـ Gemini</button>
+            <input type="text" id="quizTopic" placeholder="اكتب موضوع المادة أو اسم المحاضرة..." onkeypress="if(event.key === 'Enter') generateQuiz()">
+            <button class="btn" id="genQuizBtn" onclick="generateQuiz()">⚡ توليد سريع للأسئلة بـ Gemini</button>
             <div id="quizArea" style="margin-top: 15px; display: none;">
+                <span class="stream-pill" id="quizStreamBadge">بث تدريجي فوري</span>
                 <p id="qCounter" style="font-size: 0.85rem; color: var(--accent); font-weight: 700; margin-bottom: 6px;"></p>
                 <p id="qText" style="font-weight: 700; margin-bottom: 12px; font-size: 1.05rem;"></p>
                 <div id="qOptions"></div>
@@ -685,8 +731,8 @@
         </div>
         <div class="card">
             <h2>⚡ فلاش كارد (Flashcards)</h2>
-            <input type="text" id="flashTopic" placeholder="اكتب المادة أو الموضوع للمراجعة...">
-            <button class="btn btn-outline" id="genFlashBtn" onclick="generateFlashcard()">🔄 توليد بطاقات جديدة بـ Gemini</button>
+            <input type="text" id="flashTopic" placeholder="اكتب المادة أو الموضوع للمراجعة..." onkeypress="if(event.key === 'Enter') generateFlashcard()">
+            <button class="btn btn-outline" id="genFlashBtn" onclick="generateFlashcard()">⚡ توليد سريع للبطاقات بـ Gemini</button>
             <p id="flashCounter" style="font-size: 0.85rem; color: var(--text-secondary); text-align: center;"></p>
             <div class="flashcard" id="flashcardBox" onclick="flipCard()">
                 <span id="flashText">اكتب موضوعاً واضغط على زر التوليد لإنشاء بطاقات تعليمية 💡</span>
@@ -785,8 +831,18 @@
             </div>
         </div>
         <div class="card">
-            <h2>🔍 المحركات والمصادر الأكاديمية العالمية والعربية</h2>
-            <input type="text" id="scholarQuery" placeholder="ابحث في الدوريات والأبحاث الأكاديمية...">
+            <h2>⚡ بحث سريع في المصادر والملازم والمحركات</h2>
+            <input type="text" id="scholarQuery" placeholder="ابحث عن مصطلح في ملازمك أو في المحركات الأكاديمية..." oninput="quickSearchLocalSources()" onkeypress="if(event.key === 'Enter') quickSearchLocalSources()">
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-outline" style="flex: 1;" onclick="quickSearchLocalSources()">⚡ بحث فوري في ملازمي</button>
+                <button type="button" class="btn btn-outline" onclick="useQueryForQuiz()">📝 كويز من البحث</button>
+            </div>
+            <div id="localSourceResults" class="source-results-box">
+                <p style="color: var(--text-secondary); font-size: 0.85rem;">اكتب كلمة للبحث الفوري في ملازم PDF المحفوظة أو اختر محركاً عالمياً بالأسفل.</p>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid var(--border); margin: 6px 0;">
+
             <select id="engineSelect">
                 <option value="scholar">Google Scholar (شامل كلي)</option>
                 <option value="pubmed">PubMed (العلوم الطبية والصحية)</option>
@@ -796,7 +852,7 @@
                 <option value="mandumah">دار المنظومة (أبحاث ورسائل عربية)</option>
                 <option value="pdfdrive">PDF Drive (كتب وأدبيات علمية)</option>
             </select>
-            <button class="btn" onclick="searchScholar()">بحث في المحرك المختار 🚀</button>
+            <button class="btn" onclick="searchScholar()">فتح المحرك الأكاديمي المختار 🚀</button>
         </div>
     </div>
 
@@ -1204,7 +1260,12 @@
             document.querySelectorAll('.app-section').forEach(sec => sec.classList.remove('active'));
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(tabId).classList.add('active');
-            btn.classList.add('active');
+            if (btn) btn.classList.add('active');
+        }
+
+        function activateTabById(tabId) {
+            const btn = document.querySelector(`.tab-btn[onclick*="${tabId}"]`);
+            switchTab(tabId, btn);
         }
 
         // --- 4. المواد والمحاضرات عبر IndexedDB ---
@@ -1220,6 +1281,9 @@
             db.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
             await renderSubjects();
             await updateStorageEstimateUI();
+            if (document.getElementById('scholarQuery')?.value.trim()) {
+                quickSearchLocalSources();
+            }
         }
 
         async function addSubject() {
@@ -1603,7 +1667,7 @@
             }
         }
 
-        function sampleLongText(text, maxChars = 1800) {
+        function sampleLongText(text, maxChars = 1600) {
             if (!text || text.length <= maxChars) return text;
             const partSize = Math.floor(maxChars / 3);
             const startPart = text.slice(0, partSize);
@@ -1631,7 +1695,7 @@
             return items.slice(0, 12).join(' | ');
         }
 
-        function getRelevantMaterialsContext(queryText) {
+        function getRelevantMaterialsContext(queryText, maxTotalChars = 4200) {
             const rawQ = (queryText || '').trim();
             const q = normalizeArabicForMatch(rawQ);
             const words = Array.from(new Set(
@@ -1687,7 +1751,7 @@
             const matched = scored.filter(item => item.score > 0);
             const chosen = matched.length > 0 ? matched.slice(0, 2) : scored.slice(0, 1);
 
-            const perLectureBudget = chosen.length === 1 ? 3600 : 2200;
+            const perLectureBudget = chosen.length === 1 ? Math.min(3000, maxTotalChars) : Math.floor(maxTotalChars * 0.55);
 
             return chosen.map(({ sub, lec, firstHit }) => {
                 const fullText = lec.pdfText.trim();
@@ -1701,7 +1765,7 @@
                     excerpt = sampleLongText(fullText, perLectureBudget);
                 }
                 return `[المصدر: ${sub.name} | ${lec.title} | ${lec.pdfName || 'PDF'}]\n${excerpt}`;
-            }).join('\n\n').slice(0, 4800);
+            }).join('\n\n').slice(0, maxTotalChars);
         }
 
         function buildStrictMaterialsSystemPrompt(baseRole) {
@@ -1782,7 +1846,7 @@
             container.innerHTML = fullHtml;
         }
 
-        // --- 5. الاتصال الفعلي بـ Gemini API مع سرعة استجابة عالية وبث مباشر ---
+        // --- 5. الاتصال الفعلي بـ Gemini API مع سرعة استجابة عالية وبث تدريجي فوري ---
         const GEMINI_MODELS = [
             'gemini-3.5-flash-lite',
             'gemini-2.5-flash-lite',
@@ -1790,7 +1854,7 @@
             'gemini-3.6-flash'
         ];
         const ATTEMPTS_PER_MODEL = 1;
-        const REQUEST_TIMEOUT_MS = 25000;
+        const REQUEST_TIMEOUT_MS = 22000;
 
         function sleepMs(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
@@ -1827,7 +1891,7 @@
                         if ([400, 401, 403].includes(err.status)) throw err;
                         if (err.status === 429 || err.status === 404 || err.name === 'AbortError') break;
                         if (attempt < ATTEMPTS_PER_MODEL) {
-                            await sleepMs(600 * attempt);
+                            await sleepMs(500 * attempt);
                         }
                     }
                 }
@@ -1952,7 +2016,51 @@
             );
         }
 
+        function extractCompleteJsonObjects(streamText) {
+            const cleaned = String(streamText ?? '')
+                .replace(/```json|```/gi, '');
+            const objects = [];
+            let inString = false;
+            let escaped = false;
+            let depth = 0;
+            let startIdx = -1;
+
+            for (let i = 0; i < cleaned.length; i++) {
+                const ch = cleaned[i];
+                if (inString) {
+                    if (escaped) {
+                        escaped = false;
+                    } else if (ch === '\\') {
+                        escaped = true;
+                    } else if (ch === '"') {
+                        inString = false;
+                    }
+                    continue;
+                }
+                if (ch === '"') {
+                    inString = true;
+                } else if (ch === '{') {
+                    if (depth === 0) startIdx = i;
+                    depth++;
+                } else if (ch === '}') {
+                    if (depth > 0) {
+                        depth--;
+                        if (depth === 0 && startIdx !== -1) {
+                            const candidate = cleaned.slice(startIdx, i + 1);
+                            try {
+                                objects.push(JSON.parse(candidate));
+                            } catch (_) {}
+                            startIdx = -1;
+                        }
+                    }
+                }
+            }
+            return objects;
+        }
+
         function parseJsonSafe(rawText) {
+            const objects = extractCompleteJsonObjects(rawText);
+            if (objects.length > 0) return objects;
             const cleaned = String(rawText ?? '')
                 .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, '')
                 .replace(/```json|```/gi, '')
@@ -1973,68 +2081,129 @@
             }
         }
 
+        // --- الامتحانات السريعة (عرض السؤال الأول فوراً أثناء البث) ---
         let generatedQuestions = [];
         let currentQuizIdx = 0;
+        let answeredQuizIndices = new Set();
+
+        function normalizeQuizItem(x) {
+            if (!x || typeof x.question !== 'string' || !Array.isArray(x.options) || x.options.length < 2) {
+                return null;
+            }
+            return {
+                question: cleanDisplayText(x.question),
+                options: x.options.map(opt => cleanDisplayText(opt)),
+                correctIndex: Number(x.correctIndex) || 0,
+                explanation: cleanDisplayText(x.explanation || '')
+            };
+        }
 
         async function generateQuiz() {
             const topic = document.getElementById('quizTopic').value.trim();
             if (!topic) { alert('اكتب الموضوع أولاً!'); return; }
 
             const btn = document.getElementById('genQuizBtn');
-            btn.disabled = true;
-            btn.innerText = '⏳ جاري التوليد السريع...';
+            const quizArea = document.getElementById('quizArea');
+            const qCounter = document.getElementById('qCounter');
+            const qText = document.getElementById('qText');
+            const qOptions = document.getElementById('qOptions');
+            const qFeedback = document.getElementById('qFeedback');
+            const nextQBtn = document.getElementById('nextQBtn');
 
-            const context = getRelevantMaterialsContext(topic);
+            const context = getRelevantMaterialsContext(topic, 1800);
             if (!context) {
                 alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini الأسئلة من ملازمك.');
-                btn.disabled = false;
-                btn.innerText = '✨ توليد أسئلة الامتحان بـ Gemini';
                 return;
             }
-            const prompt = `3 أسئلة اختيار من متعدد بالعربية من الملزمة حول "${topic}". اذكر المصدر في explanation.
+
+            btn.disabled = true;
+            btn.innerText = '⚡ جاري البث السريع...';
+            quizArea.style.display = 'block';
+            generatedQuestions = [];
+            currentQuizIdx = 0;
+            answeredQuizIndices = new Set();
+            qCounter.innerText = 'جاري تجهيز السؤال الأول...';
+            qText.innerText = '⏳ اتصال سريع بـ Gemini...';
+            qOptions.innerHTML = '';
+            qFeedback.innerText = '';
+            nextQBtn.style.display = 'none';
+
+            const prompt = `3 أسئلة اختيار من متعدد قصيرة من الملزمة حول "${topic}". اذكر المصدر في explanation.
 ${context}
 
-JSON فقط:
+أعد كل سؤال ككائن JSON مستقل داخل مصفوفة:
 [{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"... (المصدر: ...)"}]`;
 
+            let firstQuestionShown = false;
+
             try {
-                const raw = await callGeminiAPI(
+                await streamGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت مصمم اختبارات جامعي مختصر ودقيق. أعد JSON فقط.'),
-                    true
+                    buildStrictMaterialsSystemPrompt('أنت مصمم اختبارات جامعي سريع ومباشر. أعد JSON فقط.'),
+                    (partial) => {
+                        const readyItems = extractCompleteJsonObjects(partial)
+                            .map(normalizeQuizItem)
+                            .filter(Boolean);
+
+                        if (readyItems.length > 0) {
+                            const prevCount = generatedQuestions.length;
+                            generatedQuestions = readyItems;
+                            if (!firstQuestionShown) {
+                                firstQuestionShown = true;
+                                currentQuizIdx = 0;
+                                renderQuizQuestion(true);
+                            } else if (prevCount !== readyItems.length) {
+                                updateQuizNextButtonVisibility(true);
+                            }
+                        } else if (!firstQuestionShown) {
+                            qText.innerText = '⚡ جاري صياغة السؤال الأول...';
+                        }
+                    }
                 );
-                const parsed = parseJsonSafe(raw);
-                const valid = Array.isArray(parsed)
-                    ? parsed
-                        .filter(x => x && typeof x.question === 'string' && Array.isArray(x.options) && x.options.length >= 2)
-                        .map(x => ({
-                            question: cleanDisplayText(x.question),
-                            options: x.options.map(opt => cleanDisplayText(opt)),
-                            correctIndex: Number(x.correctIndex),
-                            explanation: cleanDisplayText(x.explanation || '')
-                        }))
-                    : [];
-                if (valid.length === 0) throw new Error('تنسيق الأسئلة غير متوقع.');
-                generatedQuestions = valid;
-                currentQuizIdx = 0;
-                document.getElementById('quizArea').style.display = 'block';
-                renderQuizQuestion();
+
+                if (generatedQuestions.length === 0) {
+                    throw new Error('لم يتم استلام أسئلة صالحة.');
+                }
+                updateQuizNextButtonVisibility(false);
             } catch (err) {
-                if (err.message === 'NO_API_KEY') {
-                    alert('أدخل مفتاح Gemini API أولاً من تبويب (⚙️ حساب الطالب والمصادر) لتوليد أسئلة حقيقية.');
-                } else {
-                    alert('حدث خطأ أثناء الاتصال بـ Gemini: ' + err.message);
+                if (generatedQuestions.length === 0) {
+                    quizArea.style.display = 'none';
+                    if (err.message === 'NO_API_KEY') {
+                        alert('أدخل مفتاح Gemini API أولاً من تبويب (⚙️ حساب الطالب والمصادر) لتوليد أسئلة حقيقية.');
+                    } else {
+                        alert('حدث خطأ أثناء الاتصال بـ Gemini: ' + err.message);
+                    }
                 }
             } finally {
                 btn.disabled = false;
-                btn.innerText = '✨ توليد أسئلة الامتحان بـ Gemini';
+                btn.innerText = '⚡ توليد سريع للأسئلة بـ Gemini';
             }
         }
 
-        function renderQuizQuestion() {
+        function updateQuizNextButtonVisibility(isStreaming) {
+            const nextBtn = document.getElementById('nextQBtn');
+            const hasAnswered = answeredQuizIndices.has(currentQuizIdx);
+            const hasNextReady = currentQuizIdx < generatedQuestions.length - 1;
+            if (!hasAnswered) {
+                nextBtn.style.display = 'none';
+                return;
+            }
+            if (hasNextReady) {
+                nextBtn.innerText = 'السؤال التالي ➡️';
+                nextBtn.style.display = 'inline-flex';
+            } else if (isStreaming) {
+                nextBtn.innerText = '⏳ انتظار السؤال التالي...';
+                nextBtn.style.display = 'inline-flex';
+            } else {
+                nextBtn.style.display = 'none';
+            }
+        }
+
+        function renderQuizQuestion(isStreaming = false) {
             const q = generatedQuestions[currentQuizIdx];
             if (!q) return;
-            document.getElementById('qCounter').innerText = `السؤال ${currentQuizIdx + 1} من ${generatedQuestions.length}`;
+            const totalLabel = isStreaming ? `${generatedQuestions.length}+` : `${generatedQuestions.length}`;
+            document.getElementById('qCounter').innerText = `السؤال ${currentQuizIdx + 1} من ${totalLabel}`;
             document.getElementById('qText').innerText = q.question;
             document.getElementById('qFeedback').innerText = '';
             const optionsDiv = document.getElementById('qOptions');
@@ -2045,6 +2214,7 @@ JSON فقط:
                 div.className = 'quiz-option';
                 div.innerText = opt;
                 div.onclick = () => {
+                    answeredQuizIndices.add(currentQuizIdx);
                     optionsDiv.querySelectorAll('.quiz-option').forEach(el => el.style.pointerEvents = 'none');
                     if (idx === Number(q.correctIndex)) {
                         div.classList.add('correct');
@@ -2058,9 +2228,11 @@ JSON فقط:
                         document.getElementById('qFeedback').innerText = `❌ إجابة غير صحيحة. ${q.explanation || ''}`;
                         document.getElementById('qFeedback').style.color = 'var(--err)';
                     }
-                    const isLast = currentQuizIdx >= generatedQuestions.length - 1;
-                    if (isLast) document.getElementById('qFeedback').innerText += '\n🎉 انتهى الاختبار!';
-                    document.getElementById('nextQBtn').style.display = isLast ? 'none' : 'inline-flex';
+                    const isLastOverall = !isStreaming && currentQuizIdx >= generatedQuestions.length - 1;
+                    if (isLastOverall) {
+                        document.getElementById('qFeedback').innerText += '\n🎉 انتهى الاختبار!';
+                    }
+                    updateQuizNextButtonVisibility(isStreaming);
                 };
                 optionsDiv.appendChild(div);
             });
@@ -2070,78 +2242,96 @@ JSON فقط:
         function nextQuizQuestion() {
             if (currentQuizIdx < generatedQuestions.length - 1) {
                 currentQuizIdx++;
-                renderQuizQuestion();
+                renderQuizQuestion(false);
             }
         }
 
+        // --- الفلاش كارد السريعة (عرض البطاقة الأولى فور اكتمالها أثناء البث) ---
         let flashCardsList = [];
         let currentCardIdx = 0;
         let isFlipped = false;
+
+        function normalizeFlashItem(c) {
+            if (!c || typeof c.q !== 'string' || typeof c.a !== 'string') return null;
+            return {
+                q: cleanDisplayText(c.q),
+                a: cleanDisplayText(c.a)
+            };
+        }
 
         async function generateFlashcard() {
             const topic = document.getElementById('flashTopic').value.trim();
             if (!topic) { alert('اكتب المادة أو الموضوع أولاً!'); return; }
 
+            const context = getRelevantMaterialsContext(topic, 1800);
+            if (!context) {
+                alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini البطاقات من ملازمك.');
+                return;
+            }
+
             const btn = document.getElementById('genFlashBtn');
             const textEl = document.getElementById('flashText');
             const counterEl = document.getElementById('flashCounter');
             btn.disabled = true;
-            btn.innerText = '⏳ جاري التوليد...';
-            counterEl.innerText = 'بث مباشر من Gemini...';
-            textEl.innerText = '⏳ جاري تجهيز البطاقات...';
+            btn.innerText = '⚡ جاري البث السريع...';
+            flashCardsList = [];
+            currentCardIdx = 0;
+            isFlipped = false;
+            counterEl.innerText = 'بث تدريجي فوري...';
+            textEl.innerText = '⚡ جاري تجهيز البطاقة الأولى...';
 
-            const context = getRelevantMaterialsContext(topic);
-            if (!context) {
-                alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini البطاقات من ملازمك.');
-                btn.disabled = false;
-                btn.innerText = '🔄 توليد بطاقات جديدة بـ Gemini';
-                counterEl.innerText = '';
-                textEl.innerText = 'اكتب موضوعاً واضغط على زر التوليد لإنشاء بطاقات تعليمية 💡';
-                return;
-            }
-            const prompt = `5 بطاقات فلاش كارد مختصرة بالعربية من الملزمة حول "${topic}". اذكر المصدر في نهاية كل إجابة.
+            const prompt = `4 بطاقات فلاش كارد قصيرة من الملزمة حول "${topic}". اذكر المصدر في نهاية كل إجابة.
 ${context}
 
 JSON فقط:
 [{"q":"...","a":"... (المصدر: ...)"}]`;
 
+            let firstCardShown = false;
+
             try {
-                const raw = await streamGeminiAPI(
+                await streamGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت مساعد دراسي جامعي مختصر. أعد JSON صالحاً فقط.'),
+                    buildStrictMaterialsSystemPrompt('أنت مساعد دراسي جامعي سريع ومباشر. أعد JSON صالحاً فقط.'),
                     (partial) => {
-                        textEl.innerText = '⏳ جاري التوليد...\n' + partial.slice(-140);
+                        const readyCards = extractCompleteJsonObjects(partial)
+                            .map(normalizeFlashItem)
+                            .filter(Boolean);
+
+                        if (readyCards.length > 0) {
+                            flashCardsList = readyCards;
+                            if (!firstCardShown) {
+                                firstCardShown = true;
+                                currentCardIdx = 0;
+                                isFlipped = false;
+                            }
+                            updateFlashcardView(true);
+                        } else if (!firstCardShown) {
+                            textEl.innerText = '⚡ جاري توليد البطاقة الأولى...';
+                        }
                     }
                 );
-                const parsed = parseJsonSafe(raw);
-                const validCards = Array.isArray(parsed)
-                    ? parsed
-                        .filter(c => c && typeof c.q === 'string' && typeof c.a === 'string')
-                        .map(c => ({
-                            q: cleanDisplayText(c.q),
-                            a: cleanDisplayText(c.a)
-                        }))
-                    : [];
-                if (validCards.length === 0) throw new Error('لم يتم استلام بطاقات صالحة.');
-                flashCardsList = validCards;
-                currentCardIdx = 0;
-                isFlipped = false;
-                updateFlashcardView();
+
+                if (flashCardsList.length === 0) {
+                    throw new Error('لم يتم استلام بطاقات صالحة.');
+                }
+                updateFlashcardView(false);
             } catch (err) {
-                counterEl.innerText = '';
-                textEl.innerText = 'تعذر توليد البطاقات، حاول مجدداً 💡';
-                if (err.message === 'NO_API_KEY') {
-                    alert('أدخل مفتاح Gemini API أولاً من تبويب (⚙️ حساب الطالب والمصادر) لتوليد بطاقات جديدة.');
-                } else {
-                    alert('تعذر توليد البطاقات: ' + err.message);
+                if (flashCardsList.length === 0) {
+                    counterEl.innerText = '';
+                    textEl.innerText = 'تعذر توليد البطاقات، حاول مجدداً 💡';
+                    if (err.message === 'NO_API_KEY') {
+                        alert('أدخل مفتاح Gemini API أولاً من تبويب (⚙️ حساب الطالب والمصادر) لتوليد بطاقات جديدة.');
+                    } else {
+                        alert('تعذر توليد البطاقات: ' + err.message);
+                    }
                 }
             } finally {
                 btn.disabled = false;
-                btn.innerText = '🔄 توليد بطاقات جديدة بـ Gemini';
+                btn.innerText = '⚡ توليد سريع للبطاقات بـ Gemini';
             }
         }
 
-        function updateFlashcardView() {
+        function updateFlashcardView(isStreaming = false) {
             const counterEl = document.getElementById('flashCounter');
             const textEl = document.getElementById('flashText');
             if (flashCardsList.length === 0) {
@@ -2150,28 +2340,29 @@ JSON فقط:
                 return;
             }
             const card = flashCardsList[currentCardIdx];
-            counterEl.innerText = `بطاقة ${currentCardIdx + 1} من ${flashCardsList.length} (${isFlipped ? 'الإجابة' : 'السؤال'})`;
+            const totalLabel = isStreaming ? `${flashCardsList.length}+` : `${flashCardsList.length}`;
+            counterEl.innerText = `بطاقة ${currentCardIdx + 1} من ${totalLabel} (${isFlipped ? 'الإجابة' : 'السؤال'})`;
             textEl.innerText = isFlipped ? card.a : card.q;
         }
 
         function flipCard() {
             if (flashCardsList.length === 0) return;
             isFlipped = !isFlipped;
-            updateFlashcardView();
+            updateFlashcardView(false);
         }
 
         function nextFlashcard() {
             if (flashCardsList.length === 0) return;
             currentCardIdx = (currentCardIdx + 1) % flashCardsList.length;
             isFlipped = false;
-            updateFlashcardView();
+            updateFlashcardView(false);
         }
 
         function prevFlashcard() {
             if (flashCardsList.length === 0) return;
             currentCardIdx = (currentCardIdx - 1 + flashCardsList.length) % flashCardsList.length;
             isFlipped = false;
-            updateFlashcardView();
+            updateFlashcardView(false);
         }
 
         async function sendToAi() {
@@ -2290,7 +2481,72 @@ JSON فقط:
             document.getElementById('gpaResultText').innerText = gpa;
         }
 
-        // --- 8. البحث العلمي الشامل للجامعات ---
+        // --- 8. البحث الفوري في المصادر والملازم + المحركات الأكاديمية ---
+        function quickSearchLocalSources() {
+            const box = document.getElementById('localSourceResults');
+            const rawQ = (document.getElementById('scholarQuery')?.value || '').trim();
+            if (!box) return;
+
+            if (!rawQ) {
+                box.innerHTML = '<p style="color: var(--text-secondary); font-size: 0.85rem;">اكتب كلمة للبحث الفوري في ملازم PDF المحفوظة أو اختر محركاً عالمياً بالأسفل.</p>';
+                return;
+            }
+
+            const qNorm = normalizeArabicForMatch(rawQ);
+            const matches = [];
+
+            db.forEach(sub => {
+                (sub.lectures || []).forEach(lec => {
+                    const hayTitle = normalizeArabicForMatch(`${sub.name} ${lec.title} ${lec.pdfName || ''}`);
+                    const hayBody = normalizeArabicForMatch(lec.pdfText || '');
+                    const titleHit = hayTitle.includes(qNorm);
+                    const idx = hayBody.indexOf(qNorm);
+
+                    if (titleHit || idx !== -1) {
+                        const rawBody = lec.pdfText || '';
+                        let snippet = '';
+                        if (idx !== -1 && rawBody.length > 0) {
+                            const start = Math.max(0, idx - 80);
+                            const end = Math.min(rawBody.length, idx + rawQ.length + 140);
+                            snippet = (start > 0 ? '...' : '') + rawBody.slice(start, end).trim() + (end < rawBody.length ? '...' : '');
+                        } else {
+                            snippet = rawBody.slice(0, 180) || 'ملف مرفق بدون نص مستخرج.';
+                        }
+                        matches.push({
+                            subName: sub.name,
+                            lecTitle: lec.title,
+                            pdfName: lec.pdfName || '',
+                            snippet,
+                            score: (titleHit ? 20 : 0) + (idx !== -1 ? 10 : 0)
+                        });
+                    }
+                });
+            });
+
+            matches.sort((a, b) => b.score - a.score);
+
+            if (matches.length === 0) {
+                box.innerHTML = `<p style="color: var(--text-secondary); font-size: 0.85rem;">لا توجد نتائج مطابقة لـ "${escapeHtml(rawQ)}" في الملازم المحلية. يمكنك فتح المحرك الأكاديمي بالأسفل.</p>`;
+                return;
+            }
+
+            box.innerHTML = matches.slice(0, 6).map(m => `
+                <div class="source-result-item">
+                    <div class="source-result-meta">📄 ${escapeHtml(m.subName)} — ${escapeHtml(m.lecTitle)} ${m.pdfName ? `(${escapeHtml(m.pdfName)})` : ''}</div>
+                    <div class="source-result-snippet">${escapeHtml(m.snippet)}</div>
+                </div>
+            `).join('');
+        }
+
+        function useQueryForQuiz() {
+            const q = (document.getElementById('scholarQuery')?.value || '').trim();
+            if (!q) { alert('اكتب موضوعاً للبحث أولاً'); return; }
+            const quizInput = document.getElementById('quizTopic');
+            if (quizInput) quizInput.value = q;
+            activateTabById('tab-exams');
+            generateQuiz();
+        }
+
         function searchScholar() {
             const q = document.getElementById('scholarQuery').value.trim();
             const engine = document.getElementById('engineSelect').value;
