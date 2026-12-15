@@ -576,7 +576,7 @@
             border: 1px solid var(--border);
             border-radius: var(--radius-md);
             padding: 18px;
-            height: 340px;
+            height: 380px;
             overflow-y: auto;
             display: flex;
             flex-direction: column;
@@ -585,11 +585,11 @@
         }
 
         .chat-msg {
-            padding: 11px 16px;
+            padding: 12px 16px;
             border-radius: 12px;
             font-size: 0.95rem;
-            max-width: 80%;
-            line-height: 1.7;
+            max-width: 84%;
+            line-height: 1.75;
             font-weight: 500;
             white-space: pre-line;
         }
@@ -607,6 +607,22 @@
             align-self: flex-end;
             border: 1px solid var(--border);
             border-bottom-left-radius: 3px;
+        }
+
+        .history-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--input-bg);
+            flex-shrink: 0;
+        }
+
+        .history-pill.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
         }
 
         /* ---------- المهام و GPA ---------- */
@@ -745,15 +761,28 @@
         </div>
     </div>
 
-    <!-- ================= 3. المساعد الذكي الشبابي ================= -->
+    <!-- ================= 3. المساعد الذكي المفصل ================= -->
     <div id="tab-ai" class="app-section">
         <div class="card" style="grid-column: 1 / -1;">
-            <h2>🤖 المساعد الذكي (متصل بـ Gemini ويشرح بأسلوب شبابي)</h2>
-            <div class="chat-box" id="chatContainer">
-                <div class="chat-msg bot-msg">هلا بيك يا بطل! ✌️ سألني عن أي مادة صعبة أو ملزمة رفعتها، وراح أبسطها لك بدون تعقيد!</div>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 12px;">
+                <h2 style="border: none; padding: 0; margin: 0;">🤖 المساعد الذكي (شرح مفصل ومرتبط بالملازم)</h2>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <span class="storage-badge" id="aiActiveSubjectBadge">📚 المادة: تلقائي</span>
+                    <button type="button" class="btn btn-outline" style="padding: 7px 14px; font-size: 0.85rem;" onclick="startNewChatSession()">➕ محادثة جديدة</button>
+                </div>
             </div>
+
+            <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 4px;">
+                <span style="font-size: 0.82rem; color: var(--text-secondary); font-weight: 700;">🕘 المحادثات القديمة (History):</span>
+                <div id="chatHistoryList" style="display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px;"></div>
+            </div>
+
+            <div class="chat-box" id="chatContainer">
+                <div class="chat-msg bot-msg">هلا بيك! اسألني عن أي موضوع أو قانون أو فكرة بالملزمة، وراح أشرحلك إياها بالتفصيل وبطريقة مفهومة، وأربطلك كلامي بالرسائل السابقة بنفس المادة.</div>
+            </div>
+
             <div style="display: flex; gap: 12px; margin-top: 12px;">
-                <input type="text" id="userChatInput" placeholder="اكتب سؤالك هنا..." onkeypress="if(event.key === 'Enter') sendToAi()">
+                <input type="text" id="userChatInput" placeholder="اكتب سؤالك أو طلب الشرح هنا..." onkeypress="if(event.key === 'Enter') sendToAi()">
                 <button class="btn" id="sendAiBtn" onclick="sendToAi()">إرسال 🚀</button>
             </div>
         </div>
@@ -915,9 +944,10 @@
         // 0. طبقة التخزين عالي السعة IndexedDB
         // =========================================================================
         const IDB_NAME = 'UniversityAssistantDB';
-        const IDB_VERSION = 1;
+        const IDB_VERSION = 2;
         const STORE_SUBJECTS = 'subjects';
         const STORE_FILES = 'lecture_files';
+        const STORE_CHATS = 'chat_sessions';
 
         let idbInstance = null;
         let activeObjectUrls = [];
@@ -945,6 +975,9 @@
                     }
                     if (!database.objectStoreNames.contains(STORE_FILES)) {
                         database.createObjectStore(STORE_FILES, { keyPath: 'id' });
+                    }
+                    if (!database.objectStoreNames.contains(STORE_CHATS)) {
+                        database.createObjectStore(STORE_CHATS, { keyPath: 'id' });
                     }
                 };
                 request.onsuccess = (event) => {
@@ -1019,6 +1052,36 @@
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => reject(tx.error || req.error);
                 tx.onabort = () => reject(tx.error || new Error('فشلت عملية الحفظ (قد تكون المساحة ممتلئة).'));
+            });
+        }
+
+        async function idbGetAllChatSessions() {
+            const database = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = database.transaction(STORE_CHATS, 'readonly');
+                const req = tx.objectStore(STORE_CHATS).getAll();
+                req.onsuccess = () => resolve(req.result || []);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function idbSaveChatSession(sessionObj) {
+            const database = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = database.transaction(STORE_CHATS, 'readwrite');
+                const req = tx.objectStore(STORE_CHATS).put(sessionObj);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
+            });
+        }
+
+        async function idbDeleteChatSession(sessionId) {
+            const database = await openDatabase();
+            return new Promise((resolve, reject) => {
+                const tx = database.transaction(STORE_CHATS, 'readwrite');
+                const req = tx.objectStore(STORE_CHATS).delete(sessionId);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || req.error);
             });
         }
 
@@ -1860,10 +1923,20 @@
             return new Promise(resolve => setTimeout(resolve, ms));
         }
 
-        function buildGeminiBody(promptText, systemInstruction, jsonMode) {
-            const body = {
-                contents: [{ role: 'user', parts: [{ text: promptText }] }]
-            };
+        function buildGeminiBody(promptText, systemInstruction, jsonMode, history = []) {
+            const safeHistory = Array.isArray(history)
+                ? history.slice(-14).map(msg => ({
+                    role: msg.role === 'model' ? 'model' : 'user',
+                    parts: [{ text: String(msg.text || '') }]
+                }))
+                : [];
+
+            const contents = [
+                ...safeHistory,
+                { role: 'user', parts: [{ text: promptText }] }
+            ];
+
+            const body = { contents };
             if (systemInstruction) {
                 body.systemInstruction = { parts: [{ text: systemInstruction }] };
             }
@@ -1943,12 +2016,12 @@
             return new Error('لم يقم Gemini بإرجاع نص' + (reason ? ` (${reason})` : '.'));
         }
 
-        async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false) {
+        async function callGeminiAPI(promptText, systemInstruction = '', jsonMode = false, history = []) {
             const apiKey = getGeminiKey();
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
-            const body = buildGeminiBody(promptText, systemInstruction, jsonMode);
+            const body = buildGeminiBody(promptText, systemInstruction, jsonMode, history);
 
             return runWithFallback(model =>
                 geminiFetch(model, 'generateContent', body, apiKey, async res => {
@@ -1960,17 +2033,17 @@
             );
         }
 
-        async function streamGeminiAPI(promptText, systemInstruction = '', onChunk = null) {
+        async function streamGeminiAPI(promptText, systemInstruction = '', onChunk = null, jsonMode = false, history = []) {
             const apiKey = getGeminiKey();
             if (!apiKey) {
                 throw new Error('NO_API_KEY');
             }
             if (typeof ReadableStream === 'undefined') {
-                const fullText = await callGeminiAPI(promptText, systemInstruction, false);
+                const fullText = await callGeminiAPI(promptText, systemInstruction, jsonMode, history);
                 if (typeof onChunk === 'function') onChunk(cleanDisplayText(fullText));
                 return cleanDisplayText(fullText);
             }
-            const body = buildGeminiBody(promptText, systemInstruction, false);
+            const body = buildGeminiBody(promptText, systemInstruction, jsonMode, history);
 
             return runWithFallback(model =>
                 geminiFetch(model, 'streamGenerateContent?alt=sse', body, apiKey, async (res, keepAlive) => {
@@ -2058,29 +2131,6 @@
             return objects;
         }
 
-        function parseJsonSafe(rawText) {
-            const objects = extractCompleteJsonObjects(rawText);
-            if (objects.length > 0) return objects;
-            const cleaned = String(rawText ?? '')
-                .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFD]/g, '')
-                .replace(/```json|```/gi, '')
-                .trim();
-            try {
-                const obj = JSON.parse(cleaned);
-                if (!Array.isArray(obj) && obj && typeof obj === 'object') {
-                    const inner = Object.values(obj).find(v => Array.isArray(v));
-                    if (inner) return inner;
-                }
-                return obj;
-            } catch (e) {
-                const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
-                if (arrayMatch) {
-                    return JSON.parse(arrayMatch[0]);
-                }
-                throw e;
-            }
-        }
-
         // --- الامتحانات السريعة (عرض السؤال الأول فوراً أثناء البث) ---
         let generatedQuestions = [];
         let currentQuizIdx = 0;
@@ -2158,7 +2208,9 @@ ${context}
                         } else if (!firstQuestionShown) {
                             qText.innerText = '⚡ جاري صياغة السؤال الأول...';
                         }
-                    }
+                    },
+                    false,
+                    []
                 );
 
                 if (generatedQuestions.length === 0) {
@@ -2308,7 +2360,9 @@ JSON فقط:
                         } else if (!firstCardShown) {
                             textEl.innerText = '⚡ جاري توليد البطاقة الأولى...';
                         }
-                    }
+                    },
+                    false,
+                    []
                 );
 
                 if (flashCardsList.length === 0) {
@@ -2365,6 +2419,267 @@ JSON فقط:
             updateFlashcardView(false);
         }
 
+        // --- المساعد الذكي المفصل + ربط الرسائل + سجل المحادثات القديمة (History) ---
+        let chatSessions = [];
+        let currentChatId = null;
+        let aiChatHistory = [];
+        let lockedChatSubjectId = null;
+        let lockedChatSubjectName = '';
+
+        function updateAiSubjectBadge(labelText) {
+            const badge = document.getElementById('aiActiveSubjectBadge');
+            if (badge) {
+                badge.innerText = `📚 المادة: ${labelText || 'تلقائي'}`;
+            }
+        }
+
+        function renderChatMessagesToDom(messages) {
+            const container = document.getElementById('chatContainer');
+            if (!container) return;
+            container.innerHTML = '';
+
+            if (!Array.isArray(messages) || messages.length === 0) {
+                container.innerHTML = '<div class="chat-msg bot-msg">هلا بيك! اسألني عن أي موضوع أو قانون أو فكرة بالملزمة، وراح أشرحلك إياها بالتفصيل وبطريقة مفهومة، وأربطلك كلامي بالرسائل السابقة بنفس المادة.</div>';
+                return;
+            }
+
+            messages.forEach(msg => {
+                const div = document.createElement('div');
+                div.className = `chat-msg ${msg.role === 'model' ? 'bot-msg' : 'user-msg'}`;
+                div.innerText = msg.text;
+                container.appendChild(div);
+            });
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function renderChatHistoryBar() {
+            const listEl = document.getElementById('chatHistoryList');
+            if (!listEl) return;
+
+            const sorted = [...chatSessions].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            if (sorted.length === 0) {
+                listEl.innerHTML = '<span style="font-size: 0.82rem; color: var(--text-secondary);">لا توجد محادثات سابقة محفوظة بعد.</span>';
+                return;
+            }
+
+            listEl.innerHTML = sorted.map(s => {
+                const isActive = String(s.id) === String(currentChatId);
+                const title = cleanDisplayText(s.title || 'محادثة بدون عنوان').slice(0, 28);
+                return `
+                    <div class="history-pill ${isActive ? 'active' : ''}">
+                        <button type="button" data-chat-id="${escapeHtml(s.id)}" onclick="loadChatSession(this.dataset.chatId)" style="background: none; border: none; color: ${isActive ? 'var(--accent)' : 'var(--text-primary)'}; font-size: 0.82rem; font-weight: ${isActive ? '700' : '500'}; cursor: pointer;">
+                            💬 ${escapeHtml(title)}
+                        </button>
+                        <button type="button" data-del-chat="${escapeHtml(s.id)}" onclick="deleteChatSessionItem(this.dataset.delChat, event)" title="حذف المحادثة" style="background: none; border: none; color: var(--err); font-size: 0.8rem; font-weight: 700; cursor: pointer; padding: 0 2px;">✕</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function initChatHistoryFromIDB() {
+            try {
+                chatSessions = await idbGetAllChatSessions();
+                chatSessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                if (chatSessions.length > 0) {
+                    await loadChatSession(chatSessions[0].id);
+                } else {
+                    startNewChatSession();
+                }
+            } catch (err) {
+                console.error('Chat history load error:', err);
+                startNewChatSession();
+            }
+        }
+
+        function startNewChatSession() {
+            currentChatId = generateUniqueId();
+            aiChatHistory = [];
+            lockedChatSubjectId = null;
+            lockedChatSubjectName = '';
+            updateAiSubjectBadge('تلقائي');
+            renderChatMessagesToDom([]);
+            renderChatHistoryBar();
+        }
+
+        async function loadChatSession(sessionId) {
+            const found = chatSessions.find(s => String(s.id) === String(sessionId));
+            if (!found) return;
+            currentChatId = found.id;
+            aiChatHistory = Array.isArray(found.messages) ? [...found.messages] : [];
+            lockedChatSubjectId = found.subjectId || null;
+            lockedChatSubjectName = found.subjectName || '';
+            updateAiSubjectBadge(lockedChatSubjectName || 'تلقائي');
+            renderChatMessagesToDom(aiChatHistory);
+            renderChatHistoryBar();
+        }
+
+        async function deleteChatSessionItem(sessionId, event) {
+            if (event) event.stopPropagation();
+            await idbDeleteChatSession(sessionId);
+            chatSessions = chatSessions.filter(s => String(s.id) !== String(sessionId));
+            if (String(currentChatId) === String(sessionId)) {
+                if (chatSessions.length > 0) {
+                    await loadChatSession(chatSessions[0].id);
+                } else {
+                    startNewChatSession();
+                }
+            } else {
+                renderChatHistoryBar();
+            }
+        }
+
+        async function persistCurrentChatSession(firstUserText) {
+            if (!currentChatId) currentChatId = generateUniqueId();
+            const existing = chatSessions.find(s => String(s.id) === String(currentChatId));
+            const title = existing?.title || cleanDisplayText(firstUserText || 'محادثة جديدة').slice(0, 36);
+
+            const sessionRecord = {
+                id: currentChatId,
+                title: title,
+                createdAt: existing?.createdAt || Date.now(),
+                updatedAt: Date.now(),
+                subjectId: lockedChatSubjectId,
+                subjectName: lockedChatSubjectName,
+                messages: aiChatHistory.slice(-30)
+            };
+
+            await idbSaveChatSession(sessionRecord);
+            const idx = chatSessions.findIndex(s => String(s.id) === String(currentChatId));
+            if (idx !== -1) {
+                chatSessions[idx] = sessionRecord;
+            } else {
+                chatSessions.unshift(sessionRecord);
+            }
+            renderChatHistoryBar();
+        }
+
+        function detectExplicitSubjectSwitch(queryText, lockedSubId) {
+            const normQ = normalizeArabicForMatch(queryText);
+            const explicitSwitchPhrases = [
+                'غير المادة', 'بدل المادة', 'غير للمادة', 'بدل للمادة',
+                'انتقل لمادة', 'مادة ثانية', 'مادة اخرى', 'مادة أخرى', 'بغير مادة'
+            ];
+            const wantsSwitch = explicitSwitchPhrases.some(p => normQ.includes(normalizeArabicForMatch(p)));
+
+            let mentionedSubject = null;
+            for (const sub of db) {
+                const normSub = normalizeArabicForMatch(sub.name);
+                if (normSub.length >= 2 && normQ.includes(normSub)) {
+                    mentionedSubject = sub;
+                    break;
+                }
+            }
+
+            if (mentionedSubject && (!lockedSubId || String(mentionedSubject.id) !== String(lockedSubId) || wantsSwitch)) {
+                return mentionedSubject;
+            }
+            if (wantsSwitch) {
+                return 'CLEAR';
+            }
+            return null;
+        }
+
+        function getSmartMaterialsContext(queryText, preferredSubjectId = null, maxTotalChars = 5200) {
+            const rawQ = (queryText || '').trim();
+            const q = normalizeArabicForMatch(rawQ);
+            const words = Array.from(new Set(
+                q.split(/[\s،,.؟?!:;()\[\]"'\-_/]+/)
+                 .map(w => w.replace(/^ال/, ''))
+                 .filter(w => w.length >= 2)
+            ));
+
+            const allLectures = [];
+            db.forEach(sub => {
+                (sub.lectures || []).forEach(lec => {
+                    if (lec.pdfText && lec.pdfText.trim().length > 0) {
+                        allLectures.push({ sub, lec });
+                    }
+                });
+            });
+
+            if (allLectures.length === 0) {
+                return { context: '', subjectId: null, subjectName: '' };
+            }
+
+            const pool = preferredSubjectId
+                ? allLectures.filter(item => String(item.sub.id) === String(preferredSubjectId))
+                : allLectures;
+
+            const activePool = pool.length > 0 ? pool : allLectures;
+
+            const scored = activePool.map(({ sub, lec }) => {
+                const normName = normalizeArabicForMatch(sub.name);
+                const normTitle = normalizeArabicForMatch(lec.title);
+                const normPdf = normalizeArabicForMatch(lec.pdfName);
+                const normText = normalizeArabicForMatch(lec.pdfText);
+
+                let score = 0;
+                let firstHit = -1;
+
+                if (q && (normName.includes(q) || normTitle.includes(q) || normPdf.includes(q))) {
+                    score += 130;
+                }
+                if (q && normText.includes(q)) {
+                    score += 80;
+                    firstHit = normText.indexOf(q);
+                }
+
+                words.forEach(w => {
+                    if (normName.includes(w)) score += 20;
+                    if (normTitle.includes(w) || normPdf.includes(w)) score += 16;
+                    const idx = normText.indexOf(w);
+                    if (idx !== -1) {
+                        score += 5;
+                        if (firstHit === -1) firstHit = idx;
+                    }
+                });
+
+                return { sub, lec, score, firstHit };
+            });
+
+            scored.sort((a, b) => b.score - a.score);
+            const matched = scored.filter(item => item.score > 0);
+            const chosen = matched.length > 0 ? matched.slice(0, 2) : scored.slice(0, 1);
+
+            const primarySub = chosen[0].sub;
+            const perLectureBudget = chosen.length === 1
+                ? Math.min(3800, maxTotalChars)
+                : Math.floor(maxTotalChars * 0.55);
+
+            const context = chosen.map(({ sub, lec, firstHit }) => {
+                const fullText = lec.pdfText.trim();
+                let excerpt = '';
+                if (fullText.length <= perLectureBudget) {
+                    excerpt = fullText;
+                } else if (firstHit > -1) {
+                    const start = Math.max(0, firstHit - Math.floor(perLectureBudget * 0.3));
+                    excerpt = fullText.slice(start, start + perLectureBudget);
+                } else {
+                    excerpt = sampleLongText(fullText, perLectureBudget);
+                }
+                return `[المصدر: ${sub.name} | ${lec.title} | ${lec.pdfName || 'PDF'}]\n${excerpt}`;
+            }).join('\n\n').slice(0, maxTotalChars);
+
+            return {
+                context,
+                subjectId: primarySub.id,
+                subjectName: primarySub.name
+            };
+        }
+
+        function buildDetailedTutorSystemPrompt(subjectName) {
+            const overview = getAllMaterialsOverview();
+            return `أنت مدرس جامعي ذكي ومساعد دراسي يشرح بلهجة عربية واضحة وودودة وبأسلوب مفصل ومنظم دون حشو أو تعقيد.
+قواعد الإجابة:
+1. التزم حصراً بالملازم المرفوعة في التطبيق ولا تألف معلومات من خارجها إلا إذا كان توضيحاً لغوياً أو رياضياً يخدم فهم النص المرفوع دون تغيير الحقائق.
+2. المادة المثبتة حالياً لهذه المحادثة هي: "${subjectName}". لا تنتقل إلى مادة أخرى إلا إذا طلب الطالب ذلك صراحةً أو ذكر اسم مادة أخرى بوضوح.
+3. اربط إجابتك بالرسائل السابقة في المحادثة ليكون الشرح متسلسلاً ومتكاملاً.
+4. اشرح شرحاً مفصلاً: ابدأ بخلاصة مباشرة، ثم فصّل النقاط أو الخطوات أو العوامل بوضوح، ووضّح العلاقة بين المفاهيم، واذكر المصدر (المادة والمحاضرة) في النهاية.
+5. إذا لم تكن المعلومة موجودة في الملازم، قل بصراحة: "هذا الموضوع غير مذكور في الملازم المرفوعة في خانة المواد حالياً".
+6. اكتب بنص واضح بدون رموز ماركداون مزعجة مثل ** أو ## أو \`\`\`.
+${overview ? `المواد المتوفرة في الأرشيف: ${overview}` : ''}`;
+        }
+
         async function sendToAi() {
             const input = document.getElementById('userChatInput');
             const sendBtn = document.getElementById('sendAiBtn');
@@ -2382,26 +2697,54 @@ JSON فقط:
 
             const botDiv = document.createElement('div');
             botDiv.className = 'chat-msg bot-msg';
-            botDiv.innerText = '⏳ جاري الاتصال بـ Gemini...';
+            botDiv.innerText = '⏳ جاري تحليل السؤال وربطه بالمحادثة والملزمة...';
             container.appendChild(botDiv);
             container.scrollTop = container.scrollHeight;
             sendBtn.disabled = true;
 
             try {
-                const context = getRelevantMaterialsContext(text);
+                const switchTarget = detectExplicitSubjectSwitch(text, lockedChatSubjectId);
+                if (switchTarget === 'CLEAR') {
+                    lockedChatSubjectId = null;
+                    lockedChatSubjectName = '';
+                } else if (switchTarget && typeof switchTarget === 'object') {
+                    lockedChatSubjectId = switchTarget.id;
+                    lockedChatSubjectName = switchTarget.name;
+                }
+
+                const { context, subjectId, subjectName } = getSmartMaterialsContext(text, lockedChatSubjectId, 5200);
                 if (!context) {
                     botDiv.innerText = 'ماكو ملازم نصية مرفوعة في خانة (📂 المواد) لحد هسه! ارفع ملف PDF للمادة حتى أجاوبك من ملازمك مباشرة.';
                     return;
                 }
-                const prompt = `${context}\n\nسؤال الطالب: ${text}\nأجب بوضوح واختصار من الملزمة أعلاه فقط واذكر المصدر.`;
-                await streamGeminiAPI(
+
+                if (!lockedChatSubjectId && subjectId) {
+                    lockedChatSubjectId = subjectId;
+                    lockedChatSubjectName = subjectName;
+                }
+                updateAiSubjectBadge(lockedChatSubjectName || subjectName || 'تلقائي');
+
+                const prompt = `${context}\n\nسؤال الطالب الحالي: ${text}\nاشرح بالتفصيل والوضوح بناءً على النص أعلاه ومع ربطه بالرسائل السابقة في هذه المحادثة، واذكر المصدر في النهاية.`;
+                const finalReply = await streamGeminiAPI(
                     prompt,
-                    buildStrictMaterialsSystemPrompt('أنت مساعد جامعي ذكي يشرح بلهجة شبابية ودودة وواضحة ومختصرة من ملازم الطالب المرفوعة فقط.'),
+                    buildDetailedTutorSystemPrompt(lockedChatSubjectName || subjectName),
                     (partialText) => {
                         botDiv.innerText = partialText;
                         container.scrollTop = container.scrollHeight;
-                    }
+                    },
+                    false,
+                    aiChatHistory
                 );
+
+                aiChatHistory.push(
+                    { role: 'user', text: text },
+                    { role: 'model', text: finalReply }
+                );
+                if (aiChatHistory.length > 30) {
+                    aiChatHistory = aiChatHistory.slice(-30);
+                }
+
+                await persistCurrentChatSession(text);
             } catch (err) {
                 botDiv.innerText = err.message === 'NO_API_KEY'
                     ? 'يرجى إضافة مفتاح Gemini API في تبويب (⚙️ حساب الطالب والمصادر) حتى أتمكن من الإجابة بذكاء!'
@@ -2586,6 +2929,7 @@ JSON فقط:
                     await openDatabase();
                     await migrateLegacyLocalStorageToIDB();
                     await refreshSubjectsFromIDB();
+                    await initChatHistoryFromIDB();
                     if (navigator.storage && navigator.storage.persist) {
                         navigator.storage.persist().catch(() => {});
                     }
