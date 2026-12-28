@@ -1500,7 +1500,7 @@
             return fnArray.some(fn => imageOps.includes(fn));
         }
 
-        async function extractTextFromPdfFile(file, onProgress = null, { ocr = true } = {}) {
+        async function extractTextFromPdfFile(file, onProgress = null, { ocr = true, allPages = false } = {}) {
             if (!window.pdfjsLib) return '';
             const arrayBuffer = await file.arrayBuffer();
             const loadingTask = pdfjsLib.getDocument({
@@ -1533,10 +1533,11 @@
                 }
             }
 
-            const scannedPages = findScannedPages(pageInfo);
+            const scannedPages = allPages ? pageInfo.map((_, i) => i + 1) : findScannedPages(pageInfo);
             const notes = [];
+            let unreadPages = 0;
             if (scannedPages.length > 0) {
-                const unread = ocr ? await ocrScannedPages(pdf, scannedPages, pagesText, onProgress) : scannedPages.length;
+                const unread = unreadPages = ocr ? await ocrScannedPages(pdf, scannedPages, pagesText, onProgress, allPages) : scannedPages.length;
                 if (unread > 0) notes.push(`${unread} صفحة مصوّرة لم تُقرأ`);
             }
             if (totalPages > maxPages) notes.push(`تمت قراءة أول ${maxPages} صفحة فقط من ${totalPages}`);
@@ -1548,15 +1549,15 @@
             }
             const warning = notes.join('، ');
             // التنبيه يُضاف بعد القص حتى لا يضيع
-            return { text: text && warning ? `${text}\n\n[ملاحظة: ${warning}]` : text, warning };
+            return { text: text && warning ? `${text}\n\n[ملاحظة: ${warning}]` : text, warning, unread: unreadPages };
         }
 
         // يقرأ الصفحات المصوّرة بإرسال صورها إلى Gemini على دفعات، ويرجع عدد الصفحات التي لم تُقرأ
-        async function ocrScannedPages(pdf, pageNumbers, pagesText, onProgress) {
+        async function ocrScannedPages(pdf, pageNumbers, pagesText, onProgress, allPages = false) {
             const apiKey = getGeminiKey();
             if (!apiKey) return pageNumbers.length;
             const requests = Math.ceil(pageNumbers.length / OCR_BATCH_SIZE);
-            if (!confirm(`يوجد ${pageNumbers.length} صفحة مصوّرة. قراءتها بـ Gemini تحتاج حوالي ${requests} طلب من حصة مفتاحك. تريد تقرأها؟`)) {
+            if (!confirm(`يوجد ${pageNumbers.length} ${allPages ? 'صفحة' : 'صفحة مصوّرة'}. قراءتها بـ Gemini تحتاج حوالي ${requests} طلب من حصة مفتاحك. تريد تقرأها؟`)) {
                 return pageNumbers.length;
             }
 
@@ -1565,7 +1566,7 @@
                 const batch = pageNumbers.slice(start, start + OCR_BATCH_SIZE);
                 if (typeof onProgress === 'function') onProgress(done, pageNumbers.length, pageNumbers.length, true);
                 try {
-                    const parts = [{ text: 'انسخ النص الموجود في صور الصفحات التالية كما هو (عربي أو إنكليزي) بدون شرح. ابدأ كل صفحة بسطر: --- صفحة N --- حسب الرقم المذكور قبل صورتها.' }];
+                    const parts = [{ text: 'انسخ النص الموجود في صور الصفحات التالية كما هو (عربي أو إنكليزي) بدون شرح. ابدأ كل صفحة بسطر: --- صفحة N --- حسب الرقم المذكور قبل صورتها. اكتب المعادلات برموز عادية مقروءة مثل = و + و × و ^، واكتب كل صف من المصفوفة بسطر مستقل بين قوسين [ ].' }];
                     for (const n of batch) {
                         const page = await pdf.getPage(n);
                         const base = page.getViewport({ scale: 1 });
@@ -1588,7 +1589,8 @@
                         }, OCR_TIMEOUT_MS)
                     );
                     // نحتفظ بأي نص قليل استخرجه pdf.js من صفحات الدفعة
-                    const kept = batch.map(n => pagesText[n - 1]).filter(Boolean);
+                    // بقراءة كل الصفحات نص pdf.js القديم ينحذف لأنه ممكن يكون مخربط
+                    const kept = allPages ? [] : batch.map(n => pagesText[n - 1]).filter(Boolean);
                     batch.forEach(n => { pagesText[n - 1] = ''; });
                     pagesText[batch[0] - 1] = [...kept, result].join('\n\n');
                     done += batch.length;
@@ -1614,11 +1616,47 @@
             const { text } = await extractTextFromPdfFile(record.blob, null, { ocr });
             const { sub, lec } = find(); // ربما انحذفت المحاضرة أثناء القراءة
             if (!lec) return false;
-            const better = text.length > (lec.pdfText || '').length;
+            // نص Gemini الكامل لا يُستبدل بنص pdf.js حتى لو كان أطول
+            const better = !lec.readByGemini && text.length > (lec.pdfText || '').length;
             if (better) lec.pdfText = text;
             lec.textVersion = 2;
             await idbSaveSubject(sub);
             return better;
+        }
+
+        // يقرأ كل الصفحات كصور بـ Gemini ويستبدل النص حتى لو كان أقصر (للمعادلات والخطوط المخربطة)
+        async function readAllPagesWithGemini(button) {
+            const { subId, lecId } = button.dataset;
+            const find = () => {
+                const sub = db.find(s => String(s.id) === String(subId));
+                return { sub, lec: sub?.lectures?.find(l => String(l.id) === String(lecId)) };
+            };
+            if (!getGeminiKey()) { alert('أدخل مفتاح Gemini API أولاً.'); return; }
+            button.disabled = true;
+            button.innerText = '⏳ جاري القراءة...';
+            try {
+                const record = await idbGetFileRecord(find().lec?.pdfFileId);
+                if (!record?.blob) throw new Error('ملف الـ PDF غير متوفر في التخزين.');
+                const { text, unread } = await extractTextFromPdfFile(record.blob, (current, total, _, isOcr) => {
+                    if (isOcr) button.innerText = `⏳ Gemini يقرأ... ${current} من ${total}`;
+                }, { allPages: true });
+                const { sub, lec } = find(); // ربما انحذفت المحاضرة أثناء القراءة
+                if (lec) {
+                    if (unread || !text) {
+                        alert('ما انقرت كل الصفحات، فبقى النص القديم مثل ما هو.');
+                    } else {
+                        lec.pdfText = text;
+                        lec.textVersion = 2;
+                        lec.readByGemini = true;
+                        delete lec.summary; // الملخص القديم مبني على النص القديم
+                        await idbSaveSubject(sub);
+                        alert('تم. النص صار من قراءة Gemini لكل الصفحات.');
+                    }
+                }
+            } catch (err) {
+                alert('تعذرت القراءة: ' + err.message);
+            }
+            await renderSubjects();
         }
 
         // تلقائي وبصمت للمحاضرات القديمة (بدون Gemini حتى لا تُصرف الحصة)
@@ -2089,6 +2127,7 @@
                                 ${lec.pdfName ? `<span style="font-size: 0.85rem; color: var(--accent); font-weight:600;">📄 ${safePdfName} ${hasText ? `(${lec.pdfText.length} حرف)` : ''}</span>` : ''}
                                 ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-pdf-id="${safePdfFileId}" onclick="openStoredPdf(this.dataset.pdfId)">📖 فتح PDF</button>` : ''}
                                 ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="rereadWithOcr(this)">🔄 تحديث النص</button>` : ''}
+                                ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="readAllPagesWithGemini(this)">✨ اقرأ كل الصفحات بـGemini</button>` : ''}
                                 ${hasText ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="summarizeLecture(this)">${lec.summary ? '🔁 إعادة التلخيص' : '📝 تلخيص'}</button>` : ''}
                                 <button class="btn-danger" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="deleteLecture(this.dataset.subId, this.dataset.lecId)">حذف</button>
                             </div>
