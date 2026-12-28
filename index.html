@@ -733,6 +733,7 @@
         <div class="card">
             <h2>📝 اختبار نفسك (Quiz)</h2>
             <input type="text" id="quizTopic" placeholder="اكتب موضوع المادة أو اسم المحاضرة..." onkeypress="if(event.key === 'Enter') generateQuiz()">
+            <select id="quizCount"><option value="3">3 أسئلة</option><option value="5" selected>5 أسئلة</option><option value="10">10 أسئلة</option><option value="15">15 سؤال</option></select>
             <button class="btn" id="genQuizBtn" onclick="generateQuiz()">⚡ توليد سريع للأسئلة بـ Gemini</button>
             <div id="quizArea" style="margin-top: 15px; display: none;">
                 <span class="stream-pill" id="quizStreamBadge">بث تدريجي فوري</span>
@@ -748,6 +749,7 @@
         <div class="card">
             <h2>⚡ فلاش كارد (Flashcards)</h2>
             <input type="text" id="flashTopic" placeholder="اكتب المادة أو الموضوع للمراجعة..." onkeypress="if(event.key === 'Enter') generateFlashcard()">
+            <select id="flashCount"><option value="4" selected>4 بطاقات</option><option value="8">8 بطاقات</option><option value="12">12 بطاقة</option></select>
             <button class="btn btn-outline" id="genFlashBtn" onclick="generateFlashcard()">⚡ توليد سريع للبطاقات بـ Gemini</button>
             <p id="flashCounter" style="font-size: 0.85rem; color: var(--text-secondary); text-align: center;"></p>
             <div class="flashcard" id="flashcardBox" onclick="flipCard()">
@@ -1608,6 +1610,46 @@
             await renderSubjects();
         }
 
+        const summarizing = new Set();
+        const MAX_SUMMARY_INPUT = 400000;
+
+        async function summarizeLecture(button) {
+            const { subId, lecId } = button.dataset;
+            const find = () => {
+                const sub = db.find(s => String(s.id) === String(subId));
+                return { sub, lec: sub?.lectures?.find(l => String(l.id) === String(lecId)) };
+            };
+            const lec = find().lec;
+            if (!lec?.pdfText || summarizing.has(lecId)) return;
+            summarizing.add(lecId);
+            button.disabled = true;
+            // نبحث عن العنصر كل مرة لأن القائمة ممكن تنرسم من جديد أثناء البث
+            const show = text => {
+                const box = Array.from(document.querySelectorAll('[data-summary]')).find(el => el.dataset.summary === String(lecId));
+                if (box) box.innerText = text;
+            };
+            show('⏳ جاري التلخيص...');
+            try {
+                const cut = lec.pdfText.length > MAX_SUMMARY_INPUT;
+                let summary = await streamGeminiAPI(
+                    `لخّص المحاضرة التالية بنقاط مرتبة: الفكرة العامة، ثم أهم المفاهيم والتعاريف والقوانين. اعتمد على النص فقط.\n\n${lec.pdfText.slice(0, MAX_SUMMARY_INPUT)}`,
+                    'أنت مساعد دراسي جامعي. اكتب بعربية واضحة بدون رموز ماركداون.',
+                    show
+                );
+                if (cut) summary += '\n\n[ملاحظة: المحاضرة طويلة جداً، والملخص يغطي الجزء الأول منها فقط]';
+                const latest = find();
+                if (latest.lec) {
+                    latest.lec.summary = summary;
+                    await idbSaveSubject(latest.sub);
+                }
+            } catch (err) {
+                alert(err.message === 'NO_API_KEY' ? 'أدخل مفتاح Gemini API أولاً.' : 'تعذر التلخيص: ' + err.message);
+            } finally {
+                summarizing.delete(lecId);
+                await renderSubjects();
+            }
+        }
+
         async function handlePdfSelection(event) {
             const file = event.target.files[0];
             const statusEl = document.getElementById('pdfExtractStatus');
@@ -1882,7 +1924,7 @@
             return items.slice(0, 12).join(' | ');
         }
 
-        function getRelevantMaterialsContext(queryText, maxTotalChars = 4200) {
+        function getRelevantMaterialsContext(queryText, maxTotalChars = 30000) {
             const rawQ = (queryText || '').trim();
             const q = normalizeArabicForMatch(rawQ);
             const words = Array.from(new Set(
@@ -1938,7 +1980,7 @@
             const matched = scored.filter(item => item.score > 0);
             const chosen = matched.length > 0 ? matched.slice(0, 2) : scored.slice(0, 1);
 
-            const perLectureBudget = chosen.length === 1 ? Math.min(3000, maxTotalChars) : Math.floor(maxTotalChars * 0.55);
+            const perLectureBudget = chosen.length === 1 ? maxTotalChars : Math.floor(maxTotalChars * 0.55);
 
             return chosen.map(({ sub, lec, firstHit }) => {
                 const fullText = lec.pdfText.trim();
@@ -2010,9 +2052,11 @@
                                 ${lec.pdfName ? `<span style="font-size: 0.85rem; color: var(--accent); font-weight:600;">📄 ${safePdfName} ${hasText ? `(${lec.pdfText.length} حرف)` : ''}</span>` : ''}
                                 ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-pdf-id="${safePdfFileId}" onclick="openStoredPdf(this.dataset.pdfId)">📖 فتح PDF</button>` : ''}
                                 ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="rereadWithOcr(this)">🔄 تحديث النص</button>` : ''}
+                                ${hasText ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="summarizeLecture(this)">${lec.summary ? '🔁 إعادة التلخيص' : '📝 تلخيص'}</button>` : ''}
                                 <button class="btn-danger" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="deleteLecture(this.dataset.subId, this.dataset.lecId)">حذف</button>
                             </div>
                             ${hasText ? `<div class="pdf-preview-box">${escapeHtml(lec.pdfText.slice(0, 400))}${lec.pdfText.length > 400 ? '...' : ''}</div>` : ''}
+                            <div data-summary="${safeLecId}" style="white-space: pre-wrap; margin-top: 8px;">${lec.summary ? `<details><summary>📝 الملخص</summary>${escapeHtml(lec.summary)}</details>` : ''}</div>
                             ${audioSrc ? `<audio controls src="${escapeHtml(audioSrc)}"></audio>` : ''}
                         </div>
                     `;
@@ -2037,12 +2081,11 @@
         // --- 5. الاتصال الفعلي بـ Gemini API مع سرعة استجابة عالية وبث تدريجي فوري ---
         const GEMINI_MODELS = [
             'gemini-3.5-flash-lite',
-            'gemini-2.5-flash-lite',
             'gemini-3.8-flash',
             'gemini-3.6-flash'
         ];
         const ATTEMPTS_PER_MODEL = 1;
-        const REQUEST_TIMEOUT_MS = 22000;
+        const REQUEST_TIMEOUT_MS = 60000;
 
         function sleepMs(ms) {
             return new Promise(resolve => setTimeout(resolve, ms));
@@ -2265,10 +2308,12 @@
             if (!x || typeof x.question !== 'string' || !Array.isArray(x.options) || x.options.length < 2) {
                 return null;
             }
+            const correct = String(x.correctIndex ?? '').trim() === '' ? NaN : Number(x.correctIndex);
+            if (!Number.isInteger(correct) || correct < 0 || correct >= x.options.length) return null;
             return {
                 question: cleanDisplayText(x.question),
                 options: x.options.map(opt => cleanDisplayText(opt)),
-                correctIndex: Number(x.correctIndex) || 0,
+                correctIndex: correct,
                 explanation: cleanDisplayText(x.explanation || '')
             };
         }
@@ -2285,7 +2330,7 @@
             const qFeedback = document.getElementById('qFeedback');
             const nextQBtn = document.getElementById('nextQBtn');
 
-            const context = getRelevantMaterialsContext(topic, 1800);
+            const context = getRelevantMaterialsContext(topic);
             if (!context) {
                 alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini الأسئلة من ملازمك.');
                 return;
@@ -2303,7 +2348,7 @@
             qFeedback.innerText = '';
             nextQBtn.style.display = 'none';
 
-            const prompt = `3 أسئلة اختيار من متعدد قصيرة من الملزمة حول "${topic}". اذكر المصدر في explanation.
+            const prompt = `${Number(document.getElementById('quizCount').value)} أسئلة اختيار من متعدد قصيرة من الملزمة حول "${topic}". اذكر المصدر في explanation.
 ${context}
 
 أعد كل سؤال ككائن JSON مستقل داخل مصفوفة:
@@ -2440,7 +2485,7 @@ ${context}
             const topic = document.getElementById('flashTopic').value.trim();
             if (!topic) { alert('اكتب المادة أو الموضوع أولاً!'); return; }
 
-            const context = getRelevantMaterialsContext(topic, 1800);
+            const context = getRelevantMaterialsContext(topic);
             if (!context) {
                 alert('ارفع ملزمة PDF تحتوي على نص في تبويب (📂 المواد) أولاً حتى يولد Gemini البطاقات من ملازمك.');
                 return;
@@ -2457,7 +2502,7 @@ ${context}
             counterEl.innerText = 'بث تدريجي فوري...';
             textEl.innerText = '⚡ جاري تجهيز البطاقة الأولى...';
 
-            const prompt = `4 بطاقات فلاش كارد قصيرة من الملزمة حول "${topic}". اذكر المصدر في نهاية كل إجابة.
+            const prompt = `${Number(document.getElementById('flashCount').value)} بطاقات فلاش كارد قصيرة من الملزمة حول "${topic}". اذكر المصدر في نهاية كل إجابة.
 ${context}
 
 JSON فقط:
@@ -2704,7 +2749,7 @@ JSON فقط:
             return null;
         }
 
-        function getSmartMaterialsContext(queryText, preferredSubjectId = null, maxTotalChars = 5200) {
+        function getSmartMaterialsContext(queryText, preferredSubjectId = null, maxTotalChars = 40000) {
             const rawQ = (queryText || '').trim();
             const q = normalizeArabicForMatch(rawQ);
             const words = Array.from(new Set(
@@ -2768,7 +2813,7 @@ JSON فقط:
 
             const primarySub = chosen[0].sub;
             const perLectureBudget = chosen.length === 1
-                ? Math.min(3800, maxTotalChars)
+                ? maxTotalChars
                 : Math.floor(maxTotalChars * 0.55);
 
             const context = chosen.map(({ sub, lec, firstHit }) => {
@@ -2837,7 +2882,7 @@ ${overview ? `المواد المتوفرة في الأرشيف: ${overview}` : 
                     lockedChatSubjectName = switchTarget.name;
                 }
 
-                const { context, subjectId, subjectName } = getSmartMaterialsContext(text, lockedChatSubjectId, 5200);
+                const { context, subjectId, subjectName } = getSmartMaterialsContext(text, lockedChatSubjectId);
                 if (!context) {
                     botDiv.innerText = 'ماكو ملازم نصية مرفوعة في خانة (📂 المواد) لحد هسه! ارفع ملف PDF للمادة حتى أجاوبك من ملازمك مباشرة.';
                     return;
