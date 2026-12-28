@@ -1267,12 +1267,24 @@
             }
         }
 
-        function saveGeminiKey() {
-            const key = document.getElementById('geminiApiKeyInput').value.trim();
+        async function saveGeminiKey() {
+            const input = document.getElementById('geminiApiKeyInput');
+            // إزالة المسافات والرموز المخفية التي تأتي أحياناً مع النسخ
+            const key = input.value.replace(/[^\x21-\x7E]/g, '');
             if (!key) { alert('أدخل مفتاح Gemini API أولاً'); return; }
+            input.value = key;
+            let status = 0;
+            try {
+                const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': key } });
+                status = res.status;
+            } catch (_) {}
+            if ([400, 401, 403].includes(status)) {
+                alert('هذا المفتاح غير صالح، ما انحفظ. انسخه من جديد من Google AI Studio.');
+                return;
+            }
             if (!safeSetItem('gemini_api_key', key)) return;
             updateGeminiBannerVisibility();
-            alert('تم حفظ مفتاح Gemini API بنجاح!');
+            alert(status === 200 ? 'المفتاح شغال وانحفظ ✅' : 'انحفظ المفتاح، بس ما قدرت أتأكد منه هسه.');
         }
 
         function getGeminiKey() {
@@ -2129,7 +2141,7 @@
                     } catch (err) {
                         lastError = err;
                         console.warn(`Gemini [${model}] محاولة ${attempt}:`, err.status || err.name, err.message);
-                        if ([400, 401, 403].includes(err.status)) throw err;
+                        if ([400, 401, 403].includes(err.status)) throw describeGeminiError(err);
                         if (err.status === 429 || err.status === 404 || err.name === 'AbortError') break;
                         if (attempt < ATTEMPTS_PER_MODEL) {
                             await sleepMs(500 * attempt);
@@ -2142,13 +2154,18 @@
         }
 
         function describeGeminiError(err) {
+            const status = err?.status;
+            const raw = String(err?.message || '');
             let msg;
-            if (err?.status === 503) msg = 'سيرفرات Google مضغوطة حالياً على كل النماذج، حاول بعد دقيقة. (503)';
-            else if (err?.status === 429) msg = 'وصلت حد الاستخدام لمفتاحك، انتظر قليلاً أو راجع الحدود في AI Studio. (429)';
+            if (status === 401 || status === 403 || /api[ _]?key/i.test(raw)) msg = 'مفتاح Gemini غير صالح أو ما عنده صلاحية. انسخه من جديد من Google AI Studio واحفظه بالإعدادات.';
+            else if (status === 503 || status === 500) msg = `سيرفرات Google مضغوطة حالياً، حاول بعد دقيقة. (${status})`;
+            else if (status === 429) msg = 'وصلت حد الاستخدام لمفتاحك، انتظر قليلاً أو راجع الحدود في AI Studio. (429)';
+            else if (status === 404) msg = 'نماذج Gemini المستخدمة غير متاحة لمفتاحك. (404)';
             else if (err?.name === 'AbortError') msg = 'انتهت مهلة الاتصال، تأكد من الإنترنت وحاول مجدداً.';
+            else if (err?.name === 'TypeError') msg = 'تعذر الاتصال بالإنترنت أو بسيرفر Google.';
             else return err || new Error('تعذر الاتصال بـ Gemini.');
             const friendly = new Error(msg);
-            friendly.status = err.status;
+            friendly.status = status;
             return friendly;
         }
 
@@ -2355,6 +2372,7 @@ ${context}
 [{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"... (المصدر: ...)"}]`;
 
             let firstQuestionShown = false;
+            quizStreaming = true;
 
             try {
                 await streamGeminiAPI(
@@ -2399,8 +2417,15 @@ ${context}
             } finally {
                 btn.disabled = false;
                 btn.innerText = '⚡ توليد سريع للأسئلة بـ Gemini';
+                quizStreaming = false;
+                if (generatedQuestions.length > 0) {
+                    document.getElementById('qCounter').innerText = `السؤال ${currentQuizIdx + 1} من ${generatedQuestions.length}`;
+                    updateQuizNextButtonVisibility(false);
+                }
             }
         }
+
+        let quizStreaming = false;
 
         function updateQuizNextButtonVisibility(isStreaming) {
             const nextBtn = document.getElementById('nextQBtn');
@@ -2450,11 +2475,11 @@ ${context}
                         document.getElementById('qFeedback').innerText = `❌ إجابة غير صحيحة. ${q.explanation || ''}`;
                         document.getElementById('qFeedback').style.color = 'var(--err)';
                     }
-                    const isLastOverall = !isStreaming && currentQuizIdx >= generatedQuestions.length - 1;
+                    const isLastOverall = !quizStreaming && currentQuizIdx >= generatedQuestions.length - 1;
                     if (isLastOverall) {
                         document.getElementById('qFeedback').innerText += '\n🎉 انتهى الاختبار!';
                     }
-                    updateQuizNextButtonVisibility(isStreaming);
+                    updateQuizNextButtonVisibility(quizStreaming);
                 };
                 optionsDiv.appendChild(div);
             });
@@ -2464,7 +2489,7 @@ ${context}
         function nextQuizQuestion() {
             if (currentQuizIdx < generatedQuestions.length - 1) {
                 currentQuizIdx++;
-                renderQuizQuestion(false);
+                renderQuizQuestion(quizStreaming);
             }
         }
 
@@ -2661,7 +2686,14 @@ JSON فقط:
             }
         }
 
+        let chatBusy = false;
+        function chatIsBusy() {
+            if (chatBusy) alert('انتظر يخلص الرد الحالي.');
+            return chatBusy;
+        }
+
         function startNewChatSession() {
+            if (chatIsBusy()) return;
             currentChatId = generateUniqueId();
             aiChatHistory = [];
             lockedChatSubjectId = null;
@@ -2672,6 +2704,7 @@ JSON فقط:
         }
 
         async function loadChatSession(sessionId) {
+            if (chatIsBusy()) return;
             const found = chatSessions.find(s => String(s.id) === String(sessionId));
             if (!found) return;
             currentChatId = found.id;
@@ -2685,6 +2718,7 @@ JSON فقط:
 
         async function deleteChatSessionItem(sessionId, event) {
             if (event) event.stopPropagation();
+            if (chatIsBusy()) return;
             await idbDeleteChatSession(sessionId);
             chatSessions = chatSessions.filter(s => String(s.id) !== String(sessionId));
             if (String(currentChatId) === String(sessionId)) {
@@ -2871,6 +2905,7 @@ ${overview ? `المواد المتوفرة في الأرشيف: ${overview}` : 
             container.appendChild(botDiv);
             container.scrollTop = container.scrollHeight;
             sendBtn.disabled = true;
+            chatBusy = true;
 
             try {
                 const switchTarget = detectExplicitSubjectSwitch(text, lockedChatSubjectId);
@@ -2921,6 +2956,7 @@ ${overview ? `المواد المتوفرة في الأرشيف: ${overview}` : 
                     : 'عذراً، حدث خطأ: ' + err.message;
             } finally {
                 sendBtn.disabled = false;
+                chatBusy = false;
                 container.scrollTop = container.scrollHeight;
             }
         }
