@@ -1477,6 +1477,29 @@
             .trim();
         }
 
+        // الصفحة تحتاج Gemini إذا نصها الحقيقي قليل. السطور المتكررة بأغلب الصفحات
+        // (اسم الدكتور، ترويسة، علامة مائية) ما تنحسب من نص الصفحة
+        function findScannedPages(pages) {
+            const keyOf = line => line.replace(/[\s\d٠-٩]/g, '').toLowerCase();
+            const seen = new Map();
+            pages.forEach(({ text }) => {
+                new Set(text.split('\n').map(keyOf).filter(Boolean))
+                    .forEach(k => seen.set(k, (seen.get(k) || 0) + 1));
+            });
+            const isRepeated = k => pages.length >= 3 && seen.get(k) > pages.length / 2;
+            return pages.reduce((result, { text, hasImage }, i) => {
+                const own = text.split('\n').map(keyOf).filter(k => k && !isRepeated(k)).join('').length;
+                if (own < 30 || (hasImage && own < 200)) result.push(i + 1);
+                return result;
+            }, []);
+        }
+
+        async function pageHasImage(page) {
+            const { fnArray } = await page.getOperatorList();
+            const imageOps = [pdfjsLib.OPS.paintImageXObject, pdfjsLib.OPS.paintInlineImageXObject, pdfjsLib.OPS.paintImageXObjectRepeat];
+            return fnArray.some(fn => imageOps.includes(fn));
+        }
+
         async function extractTextFromPdfFile(file, onProgress = null, { ocr = true } = {}) {
             if (!window.pdfjsLib) return '';
             const arrayBuffer = await file.arrayBuffer();
@@ -1487,7 +1510,7 @@
             const pdf = await loadingTask.promise;
             const totalPages = pdf.numPages;
             const maxPages = Math.min(totalPages, MAX_PDF_PAGES);
-            const scannedPages = [];
+            const pageInfo = [];
             const pagesText = [];
 
             for (let i = 1; i <= maxPages; i++) {
@@ -1500,8 +1523,9 @@
                 if (orderedPage) {
                     pagesText[i - 1] = `--- صفحة ${i} ---\n${orderedPage}`;
                 }
-                // صفحة بدون نص تقريباً = غالباً مصوّرة (سكانر)
-                if (orderedPage.replace(/\s/g, '').length < 30) scannedPages.push(i);
+                // فحص الصور فقط للصفحات قليلة النص (أسرع)
+                const hasImage = orderedPage.length < 600 && await pageHasImage(page);
+                pageInfo.push({ text: orderedPage, hasImage });
                 if (typeof page.cleanup === 'function') page.cleanup();
 
                 if (i % 10 === 0) {
@@ -1509,6 +1533,7 @@
                 }
             }
 
+            const scannedPages = findScannedPages(pageInfo);
             const notes = [];
             if (scannedPages.length > 0) {
                 const unread = ocr ? await ocrScannedPages(pdf, scannedPages, pagesText, onProgress) : scannedPages.length;
