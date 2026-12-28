@@ -1337,6 +1337,11 @@
         let pdfSelectionSeq = 0;
         let extractedPdfText = '';
         let selectedPdfFile = null;
+        let pdfExtraction = null;
+        const MAX_PDF_PAGES = 1000;
+        const MAX_PDF_CHARS = 2000000;
+        const OCR_BATCH_SIZE = 8;
+        const OCR_TIMEOUT_MS = 120000;
         let currentAudioBlob = null;
 
         async function refreshSubjectsFromIDB() {
@@ -1458,7 +1463,7 @@
             .trim();
         }
 
-        async function extractTextFromPdfFile(file, onProgress = null) {
+        async function extractTextFromPdfFile(file, onProgress = null, { ocr = true } = {}) {
             if (!window.pdfjsLib) return '';
             const arrayBuffer = await file.arrayBuffer();
             const loadingTask = pdfjsLib.getDocument({
@@ -1467,7 +1472,8 @@
             });
             const pdf = await loadingTask.promise;
             const totalPages = pdf.numPages;
-            const maxPages = Math.min(totalPages, 150);
+            const maxPages = Math.min(totalPages, MAX_PDF_PAGES);
+            const scannedPages = [];
             const pagesText = [];
 
             for (let i = 1; i <= maxPages; i++) {
@@ -1478,8 +1484,10 @@
                 const textContent = await page.getTextContent({ includeMarkedContent: true });
                 const orderedPage = buildOrderedPageText(textContent.items);
                 if (orderedPage) {
-                    pagesText.push(`--- صفحة ${i} ---\n${orderedPage}`);
+                    pagesText[i - 1] = `--- صفحة ${i} ---\n${orderedPage}`;
                 }
+                // صفحة بدون نص تقريباً = غالباً مصوّرة (سكانر)
+                if (orderedPage.replace(/\s/g, '').length < 30) scannedPages.push(i);
                 if (typeof page.cleanup === 'function') page.cleanup();
 
                 if (i % 10 === 0) {
@@ -1487,11 +1495,117 @@
                 }
             }
 
-            const note = totalPages > maxPages
-                ? `\n\n[ملاحظة: تم استخراج أول ${maxPages} صفحة من أصل ${totalPages} صفحة]`
-                : '';
+            const notes = [];
+            if (scannedPages.length > 0) {
+                const unread = ocr ? await ocrScannedPages(pdf, scannedPages, pagesText, onProgress) : scannedPages.length;
+                if (unread > 0) notes.push(`${unread} صفحة مصوّرة لم تُقرأ`);
+            }
+            if (totalPages > maxPages) notes.push(`تمت قراءة أول ${maxPages} صفحة فقط من ${totalPages}`);
 
-            return cleanDisplayText(pagesText.join('\n\n') + note).slice(0, 60000);
+            let text = cleanDisplayText(pagesText.filter(Boolean).join('\n\n'));
+            if (text.length > MAX_PDF_CHARS) {
+                text = text.slice(0, MAX_PDF_CHARS);
+                notes.push('النص طويل جداً وتم قصّه');
+            }
+            const warning = notes.join('، ');
+            // التنبيه يُضاف بعد القص حتى لا يضيع
+            return { text: text && warning ? `${text}\n\n[ملاحظة: ${warning}]` : text, warning };
+        }
+
+        // يقرأ الصفحات المصوّرة بإرسال صورها إلى Gemini على دفعات، ويرجع عدد الصفحات التي لم تُقرأ
+        async function ocrScannedPages(pdf, pageNumbers, pagesText, onProgress) {
+            const apiKey = getGeminiKey();
+            if (!apiKey) return pageNumbers.length;
+            const requests = Math.ceil(pageNumbers.length / OCR_BATCH_SIZE);
+            if (!confirm(`يوجد ${pageNumbers.length} صفحة مصوّرة. قراءتها بـ Gemini تحتاج حوالي ${requests} طلب من حصة مفتاحك. تريد تقرأها؟`)) {
+                return pageNumbers.length;
+            }
+
+            let done = 0;
+            for (let start = 0; start < pageNumbers.length; start += OCR_BATCH_SIZE) {
+                const batch = pageNumbers.slice(start, start + OCR_BATCH_SIZE);
+                if (typeof onProgress === 'function') onProgress(done, pageNumbers.length, pageNumbers.length, true);
+                try {
+                    const parts = [{ text: 'انسخ النص الموجود في صور الصفحات التالية كما هو (عربي أو إنكليزي) بدون شرح. ابدأ كل صفحة بسطر: --- صفحة N --- حسب الرقم المذكور قبل صورتها.' }];
+                    for (const n of batch) {
+                        const page = await pdf.getPage(n);
+                        const base = page.getViewport({ scale: 1 });
+                        const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(base.width, base.height)) });
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.ceil(viewport.width);
+                        canvas.height = Math.ceil(viewport.height);
+                        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+                        parts.push({ text: `صفحة ${n}:` });
+                        parts.push({ inlineData: { mimeType: 'image/jpeg', data: canvas.toDataURL('image/jpeg', 0.7).split(',')[1] } });
+                        canvas.width = canvas.height = 0;
+                        page.cleanup();
+                    }
+                    const result = await runWithFallback(model =>
+                        geminiFetch(model, 'generateContent', { contents: [{ role: 'user', parts }] }, apiKey, async res => {
+                            const data = await res.json();
+                            const out = extractGeminiText(data).trim();
+                            if (!out || data.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw emptyResponseError(data);
+                            return out;
+                        }, OCR_TIMEOUT_MS)
+                    );
+                    // نحتفظ بأي نص قليل استخرجه pdf.js من صفحات الدفعة
+                    const kept = batch.map(n => pagesText[n - 1]).filter(Boolean);
+                    batch.forEach(n => { pagesText[n - 1] = ''; });
+                    pagesText[batch[0] - 1] = [...kept, result].join('\n\n');
+                    done += batch.length;
+                } catch (err) {
+                    console.warn('OCR:', err);
+                    alert('توقفت قراءة الصفحات المصوّرة: ' + err.message);
+                    break;
+                }
+            }
+            return pageNumbers.length - done;
+        }
+
+        // إعادة قراءة PDF محفوظ: يتحدث النص فقط، ولا يُستبدل أبداً بنص أقصر
+        async function rereadLecture(subId, lecId, ocr) {
+            const find = () => {
+                const sub = db.find(s => String(s.id) === String(subId));
+                return { sub, lec: sub?.lectures?.find(l => String(l.id) === String(lecId)) };
+            };
+            const pdfFileId = find().lec?.pdfFileId;
+            if (!pdfFileId) return false;
+            const record = await idbGetFileRecord(pdfFileId);
+            if (!record?.blob) return false;
+            const { text } = await extractTextFromPdfFile(record.blob, null, { ocr });
+            const { sub, lec } = find(); // ربما انحذفت المحاضرة أثناء القراءة
+            if (!lec) return false;
+            const better = text.length > (lec.pdfText || '').length;
+            if (better) lec.pdfText = text;
+            lec.textVersion = 2;
+            await idbSaveSubject(sub);
+            return better;
+        }
+
+        // تلقائي وبصمت للمحاضرات القديمة (بدون Gemini حتى لا تُصرف الحصة)
+        async function upgradeOldLectures() {
+            if (!window.pdfjsLib) return;
+            const old = db.flatMap(sub => (sub.lectures || [])
+                .filter(l => l.pdfFileId && l.textVersion !== 2)
+                .map(l => [sub.id, l.id]));
+            let changed = false;
+            for (const [subId, lecId] of old) {
+                try { changed = await rereadLecture(subId, lecId, false) || changed; }
+                catch (err) { console.warn('upgrade:', err); }
+            }
+            if (changed) await renderSubjects();
+        }
+
+        async function rereadWithOcr(button) {
+            button.disabled = true;
+            button.innerText = '⏳ جاري القراءة...';
+            try {
+                const better = await rereadLecture(button.dataset.subId, button.dataset.lecId, true);
+                alert(better ? 'تم تحديث نص المحاضرة.' : 'ما أكو نص إضافي، بقى النص مثل ما هو.');
+            } catch (err) {
+                alert('تعذرت إعادة القراءة: ' + err.message);
+            }
+            await renderSubjects();
         }
 
         async function handlePdfSelection(event) {
@@ -1499,6 +1613,7 @@
             const statusEl = document.getElementById('pdfExtractStatus');
             extractedPdfText = '';
             selectedPdfFile = null;
+            pdfExtraction = null;
             const mySeq = ++pdfSelectionSeq;
 
             if (!file) {
@@ -1512,15 +1627,21 @@
             statusEl.style.color = 'var(--text-secondary)';
 
             try {
-                const text = await extractTextFromPdfFile(file, (current, maxPages, totalPages) => {
+                pdfExtraction = extractTextFromPdfFile(file, (current, maxPages, totalPages, isOcr) => {
                     if (mySeq !== pdfSelectionSeq) return;
+                    if (isOcr) { statusEl.innerText = `⏳ Gemini يقرأ الصفحات المصوّرة... ${current} من ${maxPages}`; return; }
                     statusEl.innerText = `⏳ جاري استخراج النص... صفحة ${current} من ${maxPages}${totalPages > maxPages ? ` (إجمالي ${totalPages})` : ''}`;
                 });
+                const { text, warning } = await pdfExtraction;
                 if (mySeq !== pdfSelectionSeq) return;
                 extractedPdfText = text;
                 if (extractedPdfText.length > 0) {
                     statusEl.innerText = `✅ جاهز للحفظ في IndexedDB (${sizeMB} MB) + تم استخراج ${extractedPdfText.length} حرف`;
                     statusEl.style.color = 'var(--ok)';
+                    if (warning) {
+                        statusEl.innerText += ` ⚠️ ${warning}`;
+                        statusEl.style.color = 'var(--warn)';
+                    }
                 } else {
                     statusEl.innerText = `✅ ملف PDF جاهز للحفظ (${sizeMB} MB) - ملاحظة: الملف قد يكون صوراً ممسوحة ضوئياً`;
                     statusEl.style.color = 'var(--warn)';
@@ -1647,8 +1768,9 @@
 
                 if (pdfFile) {
                     pdfName = pdfFile.name;
-                    if (!pdfText) {
-                        pdfText = await extractTextFromPdfFile(pdfFile);
+                    // إذا الاستخراج بعده شغّال ننتظره بدل ما نعيده
+                    if (!pdfText && pdfExtraction) {
+                        pdfText = (await pdfExtraction.catch(() => null))?.text || '';
                     }
                     pdfFileId = `pdf_${lecId}`;
                     await idbSaveFileRecord({
@@ -1678,6 +1800,7 @@
                     pdfName: pdfName,
                     pdfText: pdfText || '',
                     pdfFileId: pdfFileId,
+                    textVersion: 2,
                     audioFileId: audioFileId
                 };
 
@@ -1693,6 +1816,7 @@
                 document.getElementById('recBtn').innerText = '🎤 بدء التسجيل';
                 extractedPdfText = '';
                 selectedPdfFile = null;
+                pdfExtraction = null;
                 currentAudioBlob = null;
 
                 await refreshSubjectsFromIDB();
@@ -1885,6 +2009,7 @@
                             <div class="lecture-actions">
                                 ${lec.pdfName ? `<span style="font-size: 0.85rem; color: var(--accent); font-weight:600;">📄 ${safePdfName} ${hasText ? `(${lec.pdfText.length} حرف)` : ''}</span>` : ''}
                                 ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-pdf-id="${safePdfFileId}" onclick="openStoredPdf(this.dataset.pdfId)">📖 فتح PDF</button>` : ''}
+                                ${lec.pdfFileId ? `<button class="btn btn-outline" style="padding: 6px 12px; font-size: 0.8rem;" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="rereadWithOcr(this)">🔄 تحديث النص</button>` : ''}
                                 <button class="btn-danger" data-sub-id="${safeSubId}" data-lec-id="${safeLecId}" onclick="deleteLecture(this.dataset.subId, this.dataset.lecId)">حذف</button>
                             </div>
                             ${hasText ? `<div class="pdf-preview-box">${escapeHtml(lec.pdfText.slice(0, 400))}${lec.pdfText.length > 400 ? '...' : ''}</div>` : ''}
@@ -1984,12 +2109,12 @@
             return friendly;
         }
 
-        async function geminiFetch(model, method, body, apiKey, consume) {
+        async function geminiFetch(model, method, body, apiKey, consume, timeoutMs = REQUEST_TIMEOUT_MS) {
             const controller = new AbortController();
             let timer = null;
             const keepAlive = () => {
                 clearTimeout(timer);
-                timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+                timer = setTimeout(() => controller.abort(), timeoutMs);
             };
             keepAlive();
             try {
@@ -2930,6 +3055,7 @@ ${overview ? `المواد المتوفرة في الأرشيف: ${overview}` : 
                     await migrateLegacyLocalStorageToIDB();
                     await refreshSubjectsFromIDB();
                     await initChatHistoryFromIDB();
+                    upgradeOldLectures();
                     if (navigator.storage && navigator.storage.persist) {
                         navigator.storage.persist().catch(() => {});
                     }
